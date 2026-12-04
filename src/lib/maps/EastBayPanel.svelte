@@ -44,6 +44,10 @@
 	// corridor's stat cards, rather than from the Map Layers list.
 	const ACTIVITY_GROUP = LAYER_GROUPS.find((g) => g.id === "activity");
 
+	// Label of the averaged time-period button, as shown on the button, for
+	// the Time period tooltip.
+	const BOTH_WINDOW_LABEL = WINDOWS.find((w) => w.id === "both")?.label ?? "Both";
+
 	// What's left for the Map Layers list: demography has its own section,
 	// activity sits in the Activity tab, and the layers in MAP_TOGGLE_IDS are
 	// switches on the map itself. Groups left with no items are dropped, and
@@ -447,13 +451,13 @@
 						{#if ACTIVITY_GROUP}
 							<div class="profile-activity">
 								<div class="label-row heading-row">
-									<h2 class="section-heading caps-heading">Visitors</h2>
+									<h2 class="section-heading caps-heading">Visits</h2>
 									<!-- Hover (or keyboard focus) shows the note. -->
 									<span class="info">
 										<button
 											type="button"
 											class="info-btn"
-											aria-label="About the visitors map"
+											aria-label="About the visits map"
 											aria-describedby="visitors-tip"
 										>
 											<svg viewBox="0 0 16 16" aria-hidden="true">
@@ -501,6 +505,7 @@
 											<span id="time-period-tip" class="info-tip" role="tooltip">
 												The 2019–22 and 2023–25 data come from different providers, so
 												they are shown separately; Jan–Jun 2023 is not included.
+												“{BOTH_WINDOW_LABEL}” shows the two periods averaged with equal weight.
 											</span>
 										</span>
 									</div>
@@ -564,13 +569,17 @@
 						<p class="empty-state">No business data found for this corridor.</p>
 					{:else}
 						{#each businessDistributions as dataset (dataset.id)}
-							<BusinessBarChart
-								title={dataset.label}
-								categories={dataset.categories}
-								groupBelow={GROUP_BELOW[dataset.id] ?? 0}
-								otherLabels={OTHER_LABELS[dataset.id] ?? []}
-								sortByValue={SORT_BY_VALUE.has(dataset.id)}
-							/>
+							<!-- Each chart in its own block, so a full-width rule can
+							     separate it from the one above. -->
+							<div class="business-block">
+								<BusinessBarChart
+									title={dataset.label}
+									categories={dataset.categories}
+									groupBelow={GROUP_BELOW[dataset.id] ?? 0}
+									otherLabels={OTHER_LABELS[dataset.id] ?? []}
+									sortByValue={SORT_BY_VALUE.has(dataset.id)}
+								/>
+							</div>
 						{/each}
 					{/if}
 				</section>
@@ -1216,9 +1225,10 @@
 
 	/* ── Sections ───────────────────────────────────────────────────────── */
 
+	/* Runs the column's full width. */
 	.divider {
 		height: 1px;
-		margin: 0 16px;
+		margin: 0;
 		background: var(--rule);
 		flex-shrink: 0;
 	}
@@ -1264,6 +1274,17 @@
 		color: var(--muted);
 		line-height: 1.5;
 		margin: 0;
+	}
+
+	/* ── Business composition ───────────────────────────────────────────── */
+
+	/* A full-width rule between charts, matching the Activity charts: the
+	   block reaches out over the section's 16px side padding and pads
+	   itself back in, with 12px above and below the rule. */
+	.business-block + .business-block {
+		margin: 12px -16px 0;
+		padding: 12px 16px 0;
+		border-top: 1px solid var(--rule);
 	}
 
 	/* ── Dropdowns in the Map Layers list ───────────────────────────────── */
@@ -1448,8 +1469,14 @@
 		margin-bottom: 0;
 	}
 
-	.info {
+	/* The note is positioned against the whole label row (not the icon)
+	   and spans exactly its width, so it can never stick out past the
+	   panel and cause sideways scrolling. */
+	.label-row {
 		position: relative;
+	}
+
+	.info {
 		display: inline-flex;
 	}
 
@@ -1495,15 +1522,13 @@
 		outline-offset: 1px;
 	}
 
-	/* Opens below the icon, toward the right, so the panel's edge
-	   doesn't clip it. */
 	.info-tip {
 		position: absolute;
 		top: calc(100% + 6px);
-		left: -8px;
+		left: 0;
+		right: 0;
 		z-index: 3;
-		width: 220px;
-		max-width: calc(100vw - 48px);
+		box-sizing: border-box;
 		padding: 8px 10px;
 		border: 1px solid var(--line);
 		border-radius: 6px;
