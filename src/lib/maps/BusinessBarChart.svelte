@@ -15,13 +15,25 @@
 	//
 	// `sortByValue`: order rows largest to smallest. "Other" always stays
 	// last. Off by default, keeping the data's order.
+	//
+	// `expandOther`: lets the "Other" row be clicked open to show the
+	// categories it combines as indented rows beneath it, largest first.
+	// Left unset, it's on only for the "Business Sectors" table.
 	let {
 		title = "",
 		categories = [],
 		groupBelow = 0,
 		otherLabels = [],
 		sortByValue = false,
+		expandOther = undefined,
 	} = $props();
+
+	const otherCanExpand = $derived(
+		expandOther ?? title.trim().toLowerCase() === "business sectors",
+	);
+
+	let otherOpen = $state(false);
+	const otherId = $props.id();
 
 	function isMissing(value) {
 		return value === null || value === undefined || Number.isNaN(value);
@@ -61,19 +73,28 @@
 			other = {
 				label: "Other",
 				value: members.reduce((sum, c) => sum + c.value, 0),
+				members: [...members].sort((a, b) => b.value - a.value),
 			};
 		}
 
 		if (sortByValue) {
 			list.sort((a, b) => b.value - a.value);
 		}
-		if (other) list.push(other);
-		return list;
+		return { list, other };
 	});
+
+	// Only offer the drop-down when there's something to reveal: a lone
+	// category that is itself named "Other" has nothing underneath it.
+	const otherExpandable = $derived(
+		otherCanExpand &&
+			!!rows.other &&
+			(rows.other.members.length > 1 ||
+				rows.other.members[0].label.trim().toLowerCase() !== "other"),
+	);
 </script>
 
 <div class="share-block">
-	{#if rows.length === 0}
+	{#if rows.list.length === 0 && !rows.other}
 		{#if title}<p class="share-title">{title}</p>{/if}
 		<p class="share-empty">No data available.</p>
 	{:else}
@@ -82,13 +103,48 @@
 				<caption class="share-title">{title}</caption>
 			{/if}
 			<tbody>
-				{#each rows as row (row.label)}
+				{#each rows.list as row (row.label)}
 					<tr>
 						<th scope="row" class="share-label">{row.label}</th>
 						<td class="share-value">{formatShare(row.value)}</td>
 					</tr>
 				{/each}
+				{#if rows.other}
+					<tr class:open={otherOpen && otherExpandable}>
+						<th scope="row" class="share-label">
+							{#if otherExpandable}
+								<button
+									type="button"
+									class="other-toggle"
+									aria-expanded={otherOpen}
+									aria-controls={otherId}
+									onclick={() => (otherOpen = !otherOpen)}
+								>
+									Other
+									<span class="caret" aria-hidden="true"></span>
+								</button>
+							{:else}
+								Other
+							{/if}
+						</th>
+						<td class="share-value">{formatShare(rows.other.value)}</td>
+					</tr>
+				{/if}
 			</tbody>
+			{#if otherExpandable}
+				<tbody id={otherId} class="other-members" hidden={!otherOpen}>
+					{#each rows.other.members as member (member.label)}
+						<tr>
+							<th scope="row" class="share-label member-label">
+								{member.label}
+							</th>
+							<td class="share-value member-value">
+								{formatShare(member.value)}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			{/if}
 		</table>
 	{/if}
 </div>
@@ -154,5 +210,76 @@
 		font-weight: 700;
 		color: var(--oak-green-dark, #1e4a2a);
 		white-space: nowrap;
+	}
+
+	/* "Other" drop-down: the label becomes a button with a caret that
+	   turns when open; its members sit indented beneath it. */
+	.other-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0;
+		margin: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.other-toggle:hover {
+		color: var(--ink, #333);
+	}
+
+	.other-toggle:focus-visible {
+		outline: 2px solid var(--oak-green-dark, #1e4a2a);
+		outline-offset: 2px;
+		border-radius: 2px;
+	}
+
+	.caret {
+		display: inline-block;
+		width: 0;
+		height: 0;
+		border-top: 4px solid transparent;
+		border-bottom: 4px solid transparent;
+		border-left: 5px solid currentColor;
+		transition: transform 0.15s ease;
+	}
+
+	.other-toggle[aria-expanded="true"] .caret {
+		transform: rotate(90deg);
+	}
+
+	/* The open "Other" row keeps its rule so the list reads as attached. */
+	.share-table tr.open {
+		border-bottom: 1px solid var(--oak-green-tint, #eaf1ec);
+	}
+
+	.other-members tr {
+		border-bottom: none;
+	}
+
+	.member-label,
+	.member-value {
+		padding-top: 3px;
+		padding-bottom: 3px;
+		font-size: 0.68rem;
+	}
+
+	.member-label {
+		padding-left: 12px;
+	}
+
+	.member-value {
+		font-weight: 600;
+		color: var(--brandGray60, #777);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.caret {
+			transition: none;
+		}
 	}
 </style>
