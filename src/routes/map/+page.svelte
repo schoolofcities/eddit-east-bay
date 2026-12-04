@@ -5,8 +5,9 @@
 
     import EastBayMap from "$lib/maps/EastBayMap.svelte";
     import EastBayPanel from "$lib/maps/EastBayPanel.svelte";
+    import ActivityProfile from "$lib/activity/ActivityProfile.svelte";
 
-    import { makeInitialLayerState } from "../../lib/maps/LayerConfig.js";
+    import { makeInitialLayerState, LAYER_GROUPS } from "../../lib/maps/LayerConfig.js";
     import corridorPolygons from '../../data/OAK_BIDs.geo.json';
 
     let map = $state(null);
@@ -26,6 +27,34 @@
             name: f.properties.BID,
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
+
+    // ── Activity details panel (right of the map) ─────────────────────────
+    // On wide screens (over 1200px), the Activity tab's charts (Monthly
+    // Activity onward) get their own panel to the right of the map, while
+    // the main panel keeps Visitors and the Activity Summary. Only on the
+    // Activity tab and only with a corridor selected. At 1200px and below
+    // (phones included) everything stays in the main panel as one
+    // continuous scroll.
+    const WIDE_QUERY = "(min-width: 1201px)";
+    let isWide = $state(true);
+    $effect(() => {
+        const mq = window.matchMedia(WIDE_QUERY);
+        isWide = mq.matches;
+        const onChange = (e) => (isWide = e.matches);
+        mq.addEventListener("change", onChange);
+        return () => mq.removeEventListener("change", onChange);
+    });
+
+    const showActivityPanel = $derived(
+        isWide && activeTab === "activity" && Boolean(selectedCorridorId),
+    );
+
+    // The time slice the charts follow, from the Activity layer chosen in the
+    // panel (same rule as EastBayPanel's activePeriod).
+    const activityGroup = LAYER_GROUPS.find((g) => g.id === "activity");
+    const activityPeriod = $derived(
+        activityGroup?.items.find((i) => i.id === layerState.activity?.activeId)?.key ?? "all",
+    );
 </script>
 
 <svelte:head>
@@ -44,7 +73,13 @@
 
 <div class="layout">
     <div class="panel-wrap">
-        <EastBayPanel bind:selectedCorridorId bind:layerState bind:activityWindow bind:activeTab />
+        <EastBayPanel
+            bind:selectedCorridorId
+            bind:layerState
+            bind:activityWindow
+            bind:activeTab
+            splitActivity={isWide}
+        />
     </div>
 
     <div class="map-wrap">
@@ -56,6 +91,19 @@
             {activeTab}
         />
     </div>
+
+    {#if showActivityPanel}
+        <aside class="activity-wrap" aria-label="Activity details">
+            <div class="activity-body">
+                <ActivityProfile
+                    {selectedCorridorId}
+                    period={activityPeriod}
+                    windowId={activityWindow}
+                    part="details"
+                />
+            </div>
+        </aside>
+    {/if}
 </div>
 
 <style>
@@ -70,46 +118,74 @@
 
     /* ── Layout ──────────────────────────────────────────────────────────── */
 
+    /*
+        Desktop grid: EastBayPanel's header runs across the top row; below
+        it, the panel's body (400px), the map, and the activity details
+        panel when it's showing (its column collapses to nothing when it
+        isn't). .panel-wrap steps aside (display: contents) so the panel's
+        header and body sit in this grid directly; EastBayPanel places them.
+    */
     .layout {
-        display: flex;
-        flex-direction: row;
+        display: grid;
+        grid-template-columns: 400px minmax(0, 1fr) auto;
+        grid-template-rows: auto minmax(0, 1fr);
         width: 100vw;
         height: 100dvh;
         overflow: hidden;
     }
 
     .panel-wrap {
-        width: 400px;
-        height: 100%;
-        flex-shrink: 0;
-        border-right: 1px solid #000;
-        overflow: hidden;
-        z-index: 10;
+        display: contents;
     }
 
-    /* Map: fills remaining space */
+    /* Map: fills the middle column */
     .map-wrap {
-        flex: 1;
-        height: 100%;
+        grid-column: 2;
+        grid-row: 2;
         position: relative;
-        min-width: 0; /* prevent flex blowout */
+        min-width: 0;
+        min-height: 0;
+    }
+
+    /* Activity details: same width and look as the main panel, on the
+       other side of the map. The map shrinks to make room (it resizes
+       itself when its container changes size). */
+    .activity-wrap {
+        grid-column: 3;
+        grid-row: 2;
+        width: 400px;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        border-left: 1px solid #000;
+        background: #fff;
+        overflow: hidden;
+        z-index: 10;
+        font-family: "Open Sans", OpenSans, sans-serif;
+        font-size: 0.8rem;
+        color: #444444;
+    }
+
+    .activity-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 16px;
+        scrollbar-width: thin;
+        scrollbar-color: #d4d4d4 transparent;
     }
 
     /* ── Mobile: stack vertically ────────────────────────────────────────── */
     /*
-		Header (with the corridor dropdown) on top, then the map, then the
-		rest of the panel (tabs, content, project description, footer).
-		.panel-wrap steps aside (display: contents) so EastBayPanel's header,
-		body and footer sit directly in this column; EastBayPanel gives them
-		order 0, 2 and 3 around the map's order 1.
+		Title and corridor dropdown on top, then the map, then the tabs,
+		the content (with the project description) and the logo.
+		EastBayPanel's pieces sit directly in this column and are ordered
+		around the map's order 1 (see EastBayPanel's mobile styles).
 	*/
     @media (max-width: 768px) {
         .layout {
+            display: flex;
             flex-direction: column;
-        }
-
-        .panel-wrap {
-            display: contents;
         }
 
         .map-wrap {

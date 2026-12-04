@@ -20,7 +20,15 @@
 		selectedCorridorId = null, // the corridor's name as drawn on the map
 		period = "all", // all | evening | nine-five | weekdays | weekends (follows the Activity layer)
 		windowId = "S3", // S3 | S1 | both (the time-period switch in the panel)
+		// Which part to draw: "summary" (small-sample warning + highlights),
+		// "details" (the charts, from Monthly Activity on) or "all" (both).
+		// On wide screens the panel shows the summary and a second panel to
+		// the right of the map shows the details.
+		part = "all",
 	} = $props();
+
+	const showSummary = $derived(part !== "details");
+	const showDetails = $derived(part !== "summary");
 
 	const PERIOD_LABEL = {
 		all: "all visits",
@@ -305,36 +313,12 @@
 	<p class="empty">Loading activity profile…</p>
 {:else}
 	<div class="ap">
+		{#if showSummary}
 		{#if smallSample}
 			<p class="warn">
 				<strong>Small sample.</strong> Few devices were seen in this corridor, so values below are noisy. Interpret with caution.
 			</p>
 		{/if}
-
-		<details class="about">
-			<summary>About this data: what it shows and what it can't</summary>
-			<ul>
-				<li>
-					Estimates come from <strong>anonymised mobile-device location data</strong>. They describe patterns
-					of visits by devices with a known Bay Area home, not counts of people.
-				</li>
-				<li>
-					The data come from <strong>two different providers</strong>: 2019–22 and mid-2023–25. They do not
-					overlap and record visits differently, so <strong>levels cannot be joined across the break</strong>.
-					Charts draw each period separately.
-				</li>
-				<li>
-					Jan–Jun 2023 is <strong>left out</strong> because its sample is far too small to be reliable.
-				</li>
-				<li>
-					Across the break, only <strong>relative</strong> measures are compared: a corridor's share of all
-					{nCorridors} corridors' activity (with a grey uncertainty band) and how corridors rank against each other.
-					Repeat visits, weekday/weekend and daytime/evening splits, and district origin are compared within a
-					period only.
-				</li>
-				<li>Home areas are census block groups; values are shown as shares, never raw counts.</li>
-			</ul>
-		</details>
 
 		<!-- Highlights -->
 		<ul class="highlights">
@@ -342,10 +326,12 @@
 				<li><strong>{h.strong}</strong> {h.text}</li>
 			{/each}
 		</ul>
+		{/if}
 
+		{#if showDetails}
 		<!-- Monthly activity -->
 		<div class="block">
-			<div class="block-head">
+			<div class="block-head stacked">
 				<h3>Monthly Activity <span class="per">· {PERIOD_LABEL[period]}</span></h3>
 				<div class="seg" role="group" aria-label="Chart view">
 					<button type="button" class:on={mode === "trend"} onclick={() => (mode = "trend")}>Trend</button>
@@ -467,6 +453,7 @@
 				(1 = most local).
 			</p>
 		</div>
+		{/if}
 	</div>
 {/if}
 
@@ -491,45 +478,6 @@
 		background: #fbf6e4;
 		font-size: 0.7rem;
 		line-height: 1.4;
-		color: var(--oak-text, rgb(30, 60, 80));
-	}
-
-	/* About this data */
-	.about {
-		border: 1px solid var(--brandGray, #ddd);
-		border-radius: 4px;
-		background: #fafaf8;
-	}
-	.about summary {
-		cursor: pointer;
-		padding: 7px 10px;
-		font-size: 0.7rem;
-		font-weight: 600;
-		color: var(--oak-green-dark, #1e4a2a);
-		list-style: none;
-		display: flex;
-		align-items: center;
-		gap: 6px;
-	}
-	.about summary::-webkit-details-marker {
-		display: none;
-	}
-	.about summary::before {
-		content: "▸";
-		font-size: 0.7rem;
-		transition: transform 0.15s;
-	}
-	.about[open] summary::before {
-		transform: rotate(90deg);
-	}
-	.about ul {
-		margin: 0;
-		padding: 0 12px 10px 26px;
-		display: flex;
-		flex-direction: column;
-		gap: 5px;
-		font-size: 0.7rem;
-		line-height: 1.45;
 		color: var(--oak-text, rgb(30, 60, 80));
 	}
 
@@ -575,6 +523,13 @@
 		justify-content: space-between;
 		flex-wrap: wrap;
 		gap: 4px 8px;
+	}
+	/* Heading on its own line, with the control underneath (Monthly
+	   Activity's Trend / Share switch), whatever the width. */
+	.block-head.stacked {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
 	}
 	h3 {
 		margin: 0;

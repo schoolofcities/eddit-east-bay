@@ -12,8 +12,8 @@
 	import CatchmentQuintile from "./CatchmentQuintile.svelte";
 	import { MAP_TOGGLE_IDS } from "./EastBayMap.svelte";
 	import ActivityProfile from "$lib/activity/ActivityProfile.svelte";
-	import { WINDOWS, loadCorridorMetrics, getActivityEntry, fmtInt } from "$lib/activity/activityData.js";
-	import footerLogo from "../../assets/sofc-uoft-logo-blue-colour.svg";
+	import { WINDOWS, loadMeta, loadCorridorMetrics, getActivityEntry, fmtInt } from "$lib/activity/activityData.js";
+	import headerLogo from "../../assets/sofc-uoft-logo-blue-colour.svg";
 
 	// Per-dataset threshold (%) below which categories are grouped into
 	// "Other" in the stacked bar. Keys are dataset ids from BusinessData.js.
@@ -74,6 +74,10 @@
 		// Which tab is open. Bindable so the page can pass it to the map,
 		// which sets its camera and catchment area from it.
 		activeTab = $bindable("activity"),
+		// True when the page shows the activity charts in their own panel to
+		// the right of the map (wide screens). The Activity tab then keeps only
+		// the summary; on narrow screens it shows everything, as before.
+		splitActivity = false,
 	} = $props();
 
 	let descriptionOpen = $state(false);
@@ -82,10 +86,6 @@
 	// arrow-key focus). Plain variables: only read inside handlers.
 	let tabContent;
 
-	// The tab buttons float over the top of the scrolling content; the
-	// content is padded by their height so its first line starts below them
-	// (measured, since the labels can wrap on narrow screens).
-	let tabBarHeight = $state(0);
 	const tabButtons = [];
 
 	// Activity data shows on the map only while the Activity tab is open.
@@ -155,6 +155,18 @@
 	const activePeriod = $derived(
 		ACTIVITY_GROUP?.items.find((i) => i.id === layerState.activity?.activeId)?.key ?? "all",
 	);
+
+	// Number of corridors in the activity data, for the Methodology note in
+	// the project description. Same small shared file the activity charts
+	// load; falls back to 21 until (or unless) it arrives.
+	let nCorridors = $state(21);
+	$effect(() => {
+		loadMeta()
+			.then((m) => {
+				if (m?.n_corridors) nCorridors = m.n_corridors;
+			})
+			.catch(() => {});
+	});
 
 	// Headline device estimate for the profile card: one corridor's small metrics file,
 	// shared (cached) with the activity charts below. Never blocks first paint.
@@ -344,47 +356,62 @@
 {/snippet}
 
 <aside class="panel">
-	<!-- ── Header (fixed): title + corridor selector ───────────────────── -->
+	<!-- ── Header (fixed, full width on desktop): title block (title, then
+	     "Corridor:" + dropdown) on the left, logo on the right. On phones
+	     the two stack around the map instead (see the mobile styles). ── -->
 	<header class="panel-header">
-		<h1 class="header-title">Business Corridor Map</h1>
-		<p class="header-subtitle">City of Oakland</p>
-
-		<!-- The corridor name doubles as the selector: a transparent native
-		     <select> sits over the title, so it opens the usual picker. -->
-		<div class="corridor-picker" class:empty={!selectedCorridor}>
-			<span class="corridor-title" aria-hidden="true">
-				{selectedCorridor?.name ?? "Select a corridor or click on the map"}
-			</span>
-			<svg class="corridor-chevron" viewBox="0 0 10 6" aria-hidden="true">
-				<path d="M0 0l5 6 5-6z" />
-			</svg>
-			<select
-				class="corridor-picker-select"
-				value={selectedCorridorId ?? ""}
-				onchange={(e) => {
-					selectedCorridorId = e.currentTarget.value || null;
-				}}
-				aria-label="Corridor"
-			>
-				<option value="">Select a corridor or click on the map</option>
-				{#each corridors as corridor (corridor.id)}
-					<option value={corridor.id}>{corridor.name}</option>
-				{/each}
-				{#if corridors.length === 0}
-					<option value="" disabled>(Corridors not yet loaded)</option>
-				{/if}
-			</select>
+		<div class="header-ident">
+			<h1 class="header-title">City of Oakland Business Corridor Map</h1>
+			<!-- Subtitle line: "Corridor:" and the corridor dropdown. -->
+			<div class="header-subtitle">
+				<span class="corridor-label" aria-hidden="true">Corridor:</span>
+				<!-- The corridor name doubles as the selector: a transparent native
+				     <select> sits over the name, so it opens the usual picker. -->
+				<div class="corridor-picker" class:empty={!selectedCorridor}>
+					<span class="corridor-title" aria-hidden="true">
+						{selectedCorridor?.name ?? "Select a corridor or click on the map"}
+					</span>
+					<svg class="corridor-chevron" viewBox="0 0 10 6" aria-hidden="true">
+						<path d="M0 0l5 6 5-6z" />
+					</svg>
+					<select
+						class="corridor-picker-select"
+						value={selectedCorridorId ?? ""}
+						onchange={(e) => {
+							selectedCorridorId = e.currentTarget.value || null;
+						}}
+						aria-label="Corridor"
+					>
+						<option value="">Select a corridor or click on the map</option>
+						{#each corridors as corridor (corridor.id)}
+							<option value={corridor.id}>{corridor.name}</option>
+						{/each}
+						{#if corridors.length === 0}
+							<option value="" disabled>(Corridors not yet loaded)</option>
+						{/if}
+					</select>
+				</div>
+			</div>
 		</div>
+
+		<a
+			class="header-logo"
+			href="https://schoolofcities.utoronto.ca/"
+			target="_blank"
+			rel="noopener noreferrer"
+		>
+			<img src={headerLogo} alt="University of Toronto School of Cities" />
+		</a>
 	</header>
 
-	<!-- ── Body: fixed tab buttons over scrolling content. The project
-	     description slides up over both when opened. ─────────────────── -->
+	<!-- ── Body: tab buttons on top, scrolling tab content, and the project
+	     description bar at the bottom. The open description covers all
+	     three. ───────────────────────────────────────────────────────── -->
 	<div class="panel-body">
 		<div
 			class="tab-bar"
 			role="tablist"
 			aria-label="Corridor profile"
-			bind:clientHeight={tabBarHeight}
 		>
 			{#each TABS as tab, i (tab.id)}
 				<button
@@ -411,7 +438,6 @@
 			role="tabpanel"
 			aria-labelledby={`tab-${activeTab}`}
 			tabindex="0"
-			style:padding-top="{tabBarHeight}px"
 			bind:this={tabContent}
 		>
 			{#if activeTab === "activity"}
@@ -421,7 +447,7 @@
 						{#if ACTIVITY_GROUP}
 							<div class="profile-activity">
 								<div class="label-row heading-row">
-									<h2 class="section-heading">Visitors</h2>
+									<h2 class="section-heading caps-heading">Visitors</h2>
 									<!-- Hover (or keyboard focus) shows the note. -->
 									<span class="info">
 										<button
@@ -518,11 +544,12 @@
 					<div class="divider"></div>
 
 					<section class="panel-section">
-						<h2 class="section-heading">Activity Profile</h2>
+						<h2 class="section-heading caps-heading">Activity Summary</h2>
 						<ActivityProfile
 							selectedCorridorId={selectedCorridorId}
 							period={activePeriod}
 							windowId={activityWindow}
+							part={splitActivity ? "summary" : "all"}
 						/>
 					</section>
 				{/if}
@@ -728,21 +755,34 @@
 					demographics for each of Oakland's business corridors.
 				</p>
 				<p class="description-authors">Author One, Author Two &middot; 2026</p>
+
+				<h3 class="description-subheading">Methodology</h3>
+				<h4 class="description-minorheading">Visitor activity data</h4>
+				<ul class="description-list">
+					<li>
+						Estimates come from <strong>anonymised mobile-device location data</strong>. They describe patterns
+						of visits by devices with a known Bay Area home, not counts of people.
+					</li>
+					<li>
+						The data come from <strong>two different providers</strong>: 2019–22 and mid-2023–25. They do not
+						overlap and record visits differently, so <strong>levels cannot be joined across the break</strong>.
+						Charts draw each period separately.
+					</li>
+					<li>
+						Jan–Jun 2023 is <strong>left out</strong> because its sample is far too small to be reliable.
+					</li>
+					<li>
+						Across the break, only <strong>relative</strong> measures are compared: a corridor's share of all
+						{nCorridors} corridors' activity (with a grey uncertainty band) and how corridors rank against each other.
+						Repeat visits, weekday/weekend and daytime/evening splits, and district origin are compared within a
+						period only.
+					</li>
+					<li>Home areas are census block groups; values are shown as shares, never raw counts.</li>
+				</ul>
 			</div>
 		</div>
 	</div>
 
-	<!-- ── Footer (fixed): logo ────────────────────────────────────────── -->
-	<footer class="panel-footer">
-		<a
-			class="footer-logo"
-			href="https://schoolofcities.utoronto.ca/"
-			target="_blank"
-			rel="noopener noreferrer"
-		>
-			<img src={footerLogo} alt="University of Toronto School of Cities" />
-		</a>
-	</footer>
 </aside>
 
 <style>
@@ -765,28 +805,38 @@
 		--oak-green-tint: #eaf1ec; /* table row rules */
 		--oak-gold: rgb(234, 197, 85);
 
-		/* Header, tabs, description bar and footer stay put; only the
-		   tab content (and the open description) scroll. */
-		display: flex;
-		flex-direction: column;
-		width: 100%;
-		height: 100%;
-		background: #fff;
+		/* The panel box steps aside: its header and body are placed
+		   straight into the page's grid by +page.svelte's layout (header
+		   across the top, body in the left column). Colours and type are
+		   still inherited from here. */
+		display: contents;
 		color: var(--text);
 		/* Open Sans only; everything inside inherits it. "OpenSans" covers
 		   the name the map's popup style already uses. */
 		font-family: "Open Sans", OpenSans, sans-serif;
 		font-size: 0.8rem;
-		overflow: hidden;
 	}
 
 	/* ── Header ─────────────────────────────────────────────────────────── */
 
+	/* One row across the whole page: title block on the left, logo on
+	   the right. */
 	.panel-header {
-		flex-shrink: 0;
-		padding: 18px 16px 14px;
+		grid-column: 1 / -1;
+		grid-row: 1;
+		position: relative;
+		z-index: 11;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 24px;
+		padding: 10px 16px;
 		background: #fff;
 		border-bottom: 1px solid var(--rule);
+	}
+
+	.header-ident {
+		min-width: 0;
 	}
 
 	.header-title {
@@ -794,38 +844,65 @@
 		font-size: 1.3rem;
 		line-height: 1.2;
 		color: var(--ink);
-		margin: 0 0 4px;
+		margin: 0;
 	}
 
+	/* "Corridor:" followed by the dropdown, at subtitle size. */
 	.header-subtitle {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		min-width: 0;
 		font-weight: 600;
-		font-size: 0.85rem;
+		font-size: 1rem;
 		color: var(--muted);
-		margin: 0 0 14px;
+		margin: 8px 0 0;
+	}
+
+	.corridor-label {
+		flex-shrink: 0;
+	}
+
+	.header-logo {
+		display: block;
+		flex-shrink: 0;
+	}
+
+	.header-logo img {
+		display: block;
+		height: 48px;
+		width: auto;
+		max-width: 100%;
 	}
 
 	/* ── Corridor picker (title-style dropdown) ─────────────────────────── */
 
+	/* Sits in the left column, so its width never moves the centred tab
+	   buttons. Names too long for the column are cut with "…". */
 	.corridor-picker {
 		position: relative;
 		display: flex;
 		align-items: baseline;
-		gap: 8px;
-		padding: 2px 0;
+		gap: 6px;
+		min-width: 0;
 		border-radius: 4px;
 	}
 
 	/* Kept below the project title's size (1.3rem; 1.05rem on mobile). */
+	/* Subtitle size, darker than the "Corridor:" label. */
 	.corridor-title {
-		font-weight: 700;
-		font-size: 1.1rem;
-		line-height: 1.25;
+		font-weight: 600;
+		font-size: 1rem;
+		line-height: 1.3;
 		color: var(--ink);
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.corridor-picker.empty .corridor-title {
 		font-weight: 400;
-		font-size: 0.95rem;
 		color: var(--muted);
 	}
 
@@ -834,7 +911,7 @@
 		width: 10px;
 		height: 6px;
 		fill: var(--ink);
-		transform: translateY(-2px);
+		transform: translateY(-1px);
 	}
 
 	/* Invisible but covers the title, so a click anywhere on it opens the
@@ -851,42 +928,42 @@
 		-webkit-appearance: none;
 	}
 
+	/* Light underline on hover only; nothing extra when focused. */
 	.corridor-picker:hover .corridor-title {
 		text-decoration: underline;
 		text-decoration-color: var(--line);
 		text-underline-offset: 4px;
 	}
 
-	.corridor-picker:has(.corridor-picker-select:focus-visible) {
-		outline: 2px solid var(--oak-green);
-		outline-offset: 3px;
+	.corridor-picker-select:focus {
+		outline: none;
 	}
 
-	/* ── Body: tabs + scrolling content (+ description overlay) ─────────── */
+	/* ── Body: scrolling content (+ description overlay) ────────────────── */
 
+	/* Left column under the header, beside the map. */
 	.panel-body {
+		grid-column: 1;
+		grid-row: 2;
 		position: relative;
-		flex: 1;
+		z-index: 10;
 		min-height: 0;
 		display: flex;
 		flex-direction: column;
-		/* Clips the description while it slides in from below. */
+		background: #fff;
+		border-right: 1px solid var(--rule);
 		overflow: hidden;
 	}
 
-	/* Floats over the top of the content, which scrolls underneath. No
-	   background of its own: only the buttons cover the content, and clicks
-	   in the gaps between them pass through to it. */
+	/* Tab buttons: a fixed white strip at the top of the left column, with
+	   a rule underneath; the content scrolls below it. */
 	.tab-bar {
-		position: absolute;
-		top: 0;
-		left: 0;
-		right: 0;
-		z-index: 2;
+		flex-shrink: 0;
 		display: flex;
 		gap: 6px;
 		padding: 10px 16px;
-		pointer-events: none;
+		background: #fff;
+		border-bottom: 1px solid var(--rule);
 	}
 
 	.tab-btn {
@@ -900,7 +977,6 @@
 		line-height: 1.2;
 		border-radius: 999px;
 		cursor: pointer;
-		pointer-events: auto;
 		transition: border-color 0.15s;
 	}
 
@@ -944,19 +1020,12 @@
 		display: flex;
 		flex-direction: column;
 		background: #fff;
-		transform: translateY(100%);
+		/* Opens and closes instantly, with no animation. */
 		visibility: hidden;
-		transition:
-			transform 0.25s ease,
-			visibility 0s linear 0.25s;
 	}
 
 	.description-overlay.open {
-		transform: none;
 		visibility: visible;
-		transition:
-			transform 0.25s ease,
-			visibility 0s;
 	}
 
 	/* The bar and the open description's header share one look, so opening
@@ -988,9 +1057,19 @@
 		background: var(--wash);
 	}
 
+	/* The "Project Description" label, on the bar and on the open
+	   description's header: same size and weight as the section headings
+	   (e.g. "Visitors"). */
+	.description-bar,
+	.description-title {
+		font-size: 0.9rem;
+		font-weight: 700;
+	}
+
 	.description-title {
 		margin: 0;
-		font: inherit;
+		font-family: inherit;
+		line-height: inherit;
 	}
 
 	.description-icon {
@@ -1053,77 +1132,85 @@
 		margin: 0;
 	}
 
-	/* ── Footer ─────────────────────────────────────────────────────────── */
+	.description-subheading {
+		margin: 20px 0 8px;
+		font-size: 0.8rem;
+		font-weight: 700;
+		color: var(--ink);
+	}
 
-	.panel-footer {
-		flex-shrink: 0;
+	.description-minorheading {
+		margin: 0 0 6px;
+		font-size: 0.8rem;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	/* Plain bullet list, same type as the description text. */
+	.description-list {
+		margin: 0;
+		padding-left: 18px;
 		display: flex;
-		align-items: center;
-		padding: 12px 16px;
-		border-top: 1px solid var(--rule);
-		background: #fff;
+		flex-direction: column;
+		gap: 5px;
+		font-size: 0.75rem;
+		line-height: 1.5;
+		color: var(--text);
 	}
 
-	.footer-logo {
-		display: block;
+	/* The global stylesheet gives every <li> its own size (17px), line
+	   height and padding; take this list's from the list instead. */
+	.description-list li {
+		font-size: inherit;
+		line-height: inherit;
+		color: inherit;
+		padding: 0;
 	}
 
-	.footer-logo img {
-		display: block;
-		height: 36px;
-		width: auto;
-		max-width: 100%;
+	.description-list strong {
+		color: var(--ink);
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.description-overlay,
-		.description-overlay.open {
-			transition: none;
-		}
-	}
-
-	/* Stacked mobile layout: the map sits between the header and the rest of
-	   the panel. The panel box steps aside (display: contents), so the
-	   header, body and footer become items of the page's column layout,
-	   ordered around the map (order 1, set in +page.svelte). The fixed parts
-	   are also tightened to leave room for the content. */
+	/* Stacked mobile layout, as before: title and dropdown on top, then
+	   the map, then the tabs, the content and the logo. The header steps
+	   aside too (display: contents), so its pieces become items of the
+	   page's column and are ordered around the map (order 1, set in
+	   +page.svelte). */
 	@media (max-width: 768px) {
-		.panel {
+		.panel-header {
 			display: contents;
 		}
-		.panel-header {
+		.header-ident {
 			order: 0;
 			padding: 10px 12px;
-		}
-		.panel-body {
-			order: 2;
-			flex: 1;
-			min-height: 0;
 			background: #fff;
-			border-top: 1px solid var(--rule);
-		}
-		.panel-footer {
-			order: 3;
-			padding: 6px 12px;
+			border-bottom: 1px solid var(--rule);
 		}
 		.header-title {
 			font-size: 1.05rem;
 		}
-		.corridor-title {
-			font-size: 0.95rem;
-		}
-		.header-subtitle {
-			margin-bottom: 8px;
-		}
 		.tab-bar {
 			padding: 8px 12px;
+		}
+		/* Below the map, so it gets a rule along its top too. */
+		.panel-body {
+			order: 2;
+			flex: 1;
+			border-right: none;
+			border-top: 1px solid var(--rule);
+		}
+		.header-logo {
+			order: 3;
+			padding: 6px 12px;
+			background: #fff;
+			border-top: 1px solid var(--rule);
+		}
+		.header-logo img {
+			height: 24px;
 		}
 		.description-bar,
 		.description-header {
 			padding: 8px 12px;
-		}
-		.footer-logo img {
-			height: 24px;
 		}
 	}
 
@@ -1141,9 +1228,10 @@
 		flex-shrink: 0;
 	}
 
-	/* The first section in each tab sits close under the tab buttons. */
+	/* The first section in each tab starts a little below the tab bar's
+	   rule. */
 	.tab-content > .panel-section:first-child {
-		padding-top: 4px;
+		padding-top: 14px;
 	}
 
 	.section-heading {
@@ -1151,6 +1239,17 @@
 		font-size: 0.9rem;
 		color: var(--ink);
 		margin: 0 0 10px;
+	}
+
+	/* Same look as the Activity Profile's chart headings ("MONTHLY
+	   ACTIVITY" etc.), for the Activity tab's own headings. */
+	.section-heading.caps-heading {
+		font-family: "Public Sans", sans-serif;
+		font-weight: 700;
+		font-size: 0.68rem;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--oak-green-dark);
 	}
 
 	.section-desc {

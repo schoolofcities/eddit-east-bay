@@ -31,7 +31,8 @@
 }
 
 
-/* Source Serif for body text */
+/* Source Serif (no longer used by the rules below, which now use Open
+   Sans for body text; kept in case other pages name these directly) */
 
 @font-face {
 	font-family: SourceSerif;
@@ -74,6 +75,29 @@
 @font-face {
 	font-family: OpenSansBoldItalic;
 	src: url("fonts/OpenSans-BoldItalic.ttf");
+}
+
+/* The same files again under the one "OpenSans" family, with their
+   weights and styles declared, so the former serif text below gets the
+   real bold and italic files from `font-weight` / `font-style`. */
+
+@font-face {
+	font-family: OpenSans;
+	src: url("fonts/OpenSans-Bold.ttf");
+	font-weight: 700;
+}
+
+@font-face {
+	font-family: OpenSans;
+	src: url("fonts/OpenSans-Italic.ttf");
+	font-style: italic;
+}
+
+@font-face {
+	font-family: OpenSans;
+	src: url("fonts/OpenSans-BoldItalic.ttf");
+	font-weight: 700;
+	font-style: italic;
 }
 
 
@@ -171,7 +195,7 @@ h4 {
 }
 
 p {
-	font-family: SourceSerif;
+	font-family: OpenSans, sans-serif;
 	font-weight: normal;
 	color: var(--brandGray90);
 	text-align: left;
@@ -192,29 +216,31 @@ p {
 }
 
 b {
-	font-family: SourceSerifBold;
-	font-weight: normal;
+	font-family: OpenSans, sans-serif;
+	font-weight: 700;
 }
 
 strong {
-	font-family: SourceSerifBold;
-	font-weight: normal;
+	font-family: OpenSans, sans-serif;
+	font-weight: 700;
 }
 
 i {
-	font-family: SourceSerifItalic;
+	font-family: OpenSans, sans-serif;
 	font-weight: normal;
+	font-style: italic;
 }
 
 em {
-	font-family: SourceSerifItalic;
+	font-family: OpenSans, sans-serif;
 	font-weight: normal;
+	font-style: italic;
 }
 
 a {
 	color: var(--brandBlack);
 	text-decoration: underline;
-	font-family: SourceSerif;
+	font-family: OpenSans, sans-serif;
 	font-weight: normal;
 }
 
@@ -231,7 +257,7 @@ ul {
 }
 
 li {
-	font-family: SourceSerif;
+	font-family: OpenSans, sans-serif;
 	font-weight: normal;
 	color: var(--brandGray90);
 	text-align: left;
@@ -259,7 +285,7 @@ li {
 }
 
 .details p {
-	font-family: SourceSerif;
+	font-family: OpenSans, sans-serif;
 	font-weight: normal;
 	color: var(--brandGray90);
 	text-align: left;
@@ -324,7 +350,7 @@ li {
 }
 
 .callout p {
-	font-family: SourceSerif;
+	font-family: OpenSans, sans-serif;
 	font-weight: normal;
 	color: var(--brandGray90);
 	text-align: left;

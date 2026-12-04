@@ -1068,8 +1068,9 @@
 		height: 100%;
 	}
 
-	/* A small card of switches, matching the panel's layer toggles. Sits
-	   above the map canvas, at the same level as MapLibre's own controls. */
+	/* A small card of switches, matching the panel's layer toggles: white,
+	   light grey border, no shadow. Sits above the map canvas, at the same
+	   level as MapLibre's own controls. */
 	.map-toggles {
 		position: absolute;
 		bottom: 10px;
@@ -1080,8 +1081,8 @@
 		gap: 2px;
 		padding: 6px 10px;
 		background: #fff;
+		border: 1px solid #d4d4d4; /* same light grey as the panel's outlines */
 		border-radius: 6px;
-		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
 		max-width: calc(100% - 70px);
 	}
 
