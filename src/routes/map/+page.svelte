@@ -120,15 +120,17 @@
 
     /*
         Desktop grid: EastBayPanel's header runs across the top row; below
-        it, the panel's body (400px), the map, and the activity details
-        panel when it's showing (its column collapses to nothing when it
-        isn't). .panel-wrap steps aside (display: contents) so the panel's
-        header and body sit in this grid directly; EastBayPanel places them.
+        it, the left column (400px: the panel's tab buttons in row 2, its
+        body in row 3), the map, and the activity details panel when it's
+        showing (its column collapses to nothing when it isn't). The map
+        and activity panel span rows 2-3. .panel-wrap steps aside (display:
+        contents) so the panel's pieces sit in this grid directly;
+        EastBayPanel places them.
     */
     .layout {
         display: grid;
         grid-template-columns: 400px minmax(0, 1fr) auto;
-        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0, 1fr);
         width: 100vw;
         height: 100dvh;
         overflow: hidden;
@@ -141,7 +143,7 @@
     /* Map: fills the middle column */
     .map-wrap {
         grid-column: 2;
-        grid-row: 2;
+        grid-row: 2 / 4;
         position: relative;
         min-width: 0;
         min-height: 0;
@@ -152,7 +154,7 @@
        itself when its container changes size). */
     .activity-wrap {
         grid-column: 3;
-        grid-row: 2;
+        grid-row: 2 / 4;
         width: 400px;
         min-height: 0;
         display: flex;
@@ -177,10 +179,10 @@
 
     /* ── Mobile: stack vertically ────────────────────────────────────────── */
     /*
-		Title and corridor dropdown on top, then the map, then the tabs,
-		the content (with the project description) and the logo.
+		Title and corridor dropdown on top, then the tabs, the map and the
+		content (with the project description, which ends with the logo).
 		EastBayPanel's pieces sit directly in this column and are ordered
-		around the map's order 1 (see EastBayPanel's mobile styles).
+		around the map's order 2 (see EastBayPanel's mobile styles).
 	*/
     @media (max-width: 768px) {
         .layout {
@@ -192,7 +194,7 @@
             flex: none;
             width: 100vw;
             height: 45dvh;
-            order: 1;
+            order: 2;
         }
     }
 </style>

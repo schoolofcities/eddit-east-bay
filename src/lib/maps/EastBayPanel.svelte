@@ -408,34 +408,35 @@
 		</a>
 	</header>
 
-	<!-- ── Body: tab buttons on top, scrolling tab content, and the project
-	     description bar at the bottom. The open description covers all
-	     three. ───────────────────────────────────────────────────────── -->
-	<div class="panel-body">
-		<div
-			class="tab-bar"
-			role="tablist"
-			aria-label="Corridor profile"
-		>
-			{#each TABS as tab, i (tab.id)}
-				<button
-					type="button"
-					role="tab"
-					id={`tab-${tab.id}`}
-					class="tab-btn"
-					class:active={activeTab === tab.id}
-					aria-selected={activeTab === tab.id}
-					aria-controls="panel-tabpanel"
-					tabindex={activeTab === tab.id ? 0 : -1}
-					bind:this={tabButtons[i]}
-					onclick={() => selectTab(tab.id)}
-					onkeydown={(e) => onTabKeydown(e, i)}
-				>
-					{tab.label}
-				</button>
-			{/each}
-		</div>
+	<!-- ── Tab buttons: top of the left column on desktop; on phones, between
+	     the header and the map. ───────────────────────────────────────── -->
+	<div
+		class="tab-bar"
+		role="tablist"
+		aria-label="Corridor profile"
+	>
+		{#each TABS as tab, i (tab.id)}
+			<button
+				type="button"
+				role="tab"
+				id={`tab-${tab.id}`}
+				class="tab-btn"
+				class:active={activeTab === tab.id}
+				aria-selected={activeTab === tab.id}
+				aria-controls="panel-tabpanel"
+				tabindex={activeTab === tab.id ? 0 : -1}
+				bind:this={tabButtons[i]}
+				onclick={() => selectTab(tab.id)}
+				onkeydown={(e) => onTabKeydown(e, i)}
+			>
+				{tab.label}
+			</button>
+		{/each}
+	</div>
 
+	<!-- ── Body: scrolling tab content, with the project description bar at
+	     the bottom. The open description covers both. ───────────────── -->
+	<div class="panel-body">
 		<div
 			class="tab-content"
 			id="panel-tabpanel"
@@ -731,7 +732,7 @@
 			</svg>
 		</button>
 
-		<!-- ── Project description (open): covers tabs, content and bar ─── -->
+		<!-- ── Project description (open): covers the content and bar ──── -->
 		<div
 			id="project-description"
 			class="description-overlay"
@@ -788,6 +789,18 @@
 					</li>
 					<li>Home areas are census block groups; values are shown as shares, never raw counts.</li>
 				</ul>
+
+				<!-- On phones the logo lives here, at the end of the project
+				     description, instead of in a footer bar. Hidden on desktop,
+				     where it sits in the header. -->
+				<a
+					class="description-logo"
+					href="https://schoolofcities.utoronto.ca/"
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					<img src={headerLogo} alt="University of Toronto School of Cities" />
+				</a>
 			</div>
 		</div>
 	</div>
@@ -950,10 +963,10 @@
 
 	/* ── Body: scrolling content (+ description overlay) ────────────────── */
 
-	/* Left column under the header, beside the map. */
+	/* Left column under the tab buttons, beside the map. */
 	.panel-body {
 		grid-column: 1;
-		grid-row: 2;
+		grid-row: 3;
 		position: relative;
 		z-index: 10;
 		min-height: 0;
@@ -967,12 +980,16 @@
 	/* Tab buttons: a fixed white strip at the top of the left column, with
 	   a rule underneath; the content scrolls below it. */
 	.tab-bar {
-		flex-shrink: 0;
+		grid-column: 1;
+		grid-row: 2;
+		position: relative;
+		z-index: 10;
 		display: flex;
 		gap: 6px;
 		padding: 10px 16px;
 		background: #fff;
 		border-bottom: 1px solid var(--rule);
+		border-right: 1px solid var(--rule);
 	}
 
 	.tab-btn {
@@ -1176,46 +1193,59 @@
 		padding: 0;
 	}
 
+	.description-logo {
+		display: none;
+	}
+
 	.description-list strong {
 		color: var(--ink);
 	}
 
-	/* Stacked mobile layout, as before: title and dropdown on top, then
-	   the map, then the tabs, the content and the logo. The header steps
-	   aside too (display: contents), so its pieces become items of the
-	   page's column and are ordered around the map (order 1, set in
-	   +page.svelte). */
+	/* Stacked mobile layout: title and dropdown on top, then the tabs, the
+	   map and the content (the logo moves into the project description). The header steps aside too (display:
+	   contents), so its pieces become items of the page's column and are
+	   ordered around the map (order 2, set in +page.svelte). */
 	@media (max-width: 768px) {
 		.panel-header {
 			display: contents;
 		}
+		/* No rule under the header: it runs straight into the tab strip. */
 		.header-ident {
 			order: 0;
-			padding: 10px 12px;
+			padding: 10px 12px 0;
 			background: #fff;
-			border-bottom: 1px solid var(--rule);
 		}
 		.header-title {
 			font-size: 1.05rem;
 		}
+		/* Between the header and the map. */
 		.tab-bar {
+			order: 1;
 			padding: 8px 12px;
+			border-right: none;
 		}
 		/* Below the map, so it gets a rule along its top too. */
 		.panel-body {
-			order: 2;
+			order: 3;
 			flex: 1;
 			border-right: none;
 			border-top: 1px solid var(--rule);
 		}
+		/* No logo bar on phones: the logo sits at the end of the project
+		   description instead. */
 		.header-logo {
-			order: 3;
-			padding: 6px 12px;
-			background: #fff;
-			border-top: 1px solid var(--rule);
+			display: none;
 		}
-		.header-logo img {
-			height: 24px;
+		.description-logo {
+			display: block;
+			width: fit-content;
+			margin-top: 24px;
+		}
+		.description-logo img {
+			display: block;
+			height: 48px;
+			width: auto;
+			max-width: 100%;
 		}
 		.description-bar,
 		.description-header {
