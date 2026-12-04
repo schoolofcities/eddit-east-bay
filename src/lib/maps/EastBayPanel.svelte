@@ -155,7 +155,6 @@
 	const activePeriod = $derived(
 		ACTIVITY_GROUP?.items.find((i) => i.id === layerState.activity?.activeId)?.key ?? "all",
 	);
-	const activeWindow = $derived(WINDOWS.find((w) => w.id === activityWindow) ?? WINDOWS[0]);
 
 	// Headline device estimate for the profile card: one corridor's small metrics file,
 	// shared (cached) with the activity charts below. Never blocks first paint.
@@ -417,10 +416,31 @@
 		>
 			{#if activeTab === "activity"}
 				<!-- ── Activity layers + device estimate ─────────────── -->
-				<section class="panel-section">
+				<section class="panel-section visitors-section">
 					{#if selectedCorridor}
 						{#if ACTIVITY_GROUP}
 							<div class="profile-activity">
+								<div class="label-row heading-row">
+									<h2 class="section-heading">Visitors</h2>
+									<!-- Hover (or keyboard focus) shows the note. -->
+									<span class="info">
+										<button
+											type="button"
+											class="info-btn"
+											aria-label="About the visitors map"
+											aria-describedby="visitors-tip"
+										>
+											<svg viewBox="0 0 16 16" aria-hidden="true">
+												<circle cx="8" cy="8" r="7" />
+												<path d="M8 7v4.5" />
+												<circle class="info-dot" cx="8" cy="4.6" r="0.9" />
+											</svg>
+										</button>
+										<span id="visitors-tip" class="info-tip" role="tooltip">
+											Share of the corridor's estimated visitors from each census block group.
+										</span>
+									</span>
+								</div>
 								<span class="layer-group-label">Time frame</span>
 								<div class="activity-grid">
 									{#each ACTIVITY_GROUP.items as item (item.id)}
@@ -436,7 +456,28 @@
 								</div>
 
 								<div class="window-switch">
-									<span class="layer-group-label">Time period</span>
+									<div class="label-row">
+										<span class="layer-group-label">Time period</span>
+										<!-- Hover (or keyboard focus) shows the note. -->
+										<span class="info">
+											<button
+												type="button"
+												class="info-btn"
+												aria-label="About the time periods"
+												aria-describedby="time-period-tip"
+											>
+												<svg viewBox="0 0 16 16" aria-hidden="true">
+													<circle cx="8" cy="8" r="7" />
+													<path d="M8 7v4.5" />
+													<circle class="info-dot" cx="8" cy="4.6" r="0.9" />
+												</svg>
+											</button>
+											<span id="time-period-tip" class="info-tip" role="tooltip">
+												The 2019–22 and 2023–25 data come from different providers, so
+												they are shown separately; Jan–Jun 2023 is not included.
+											</span>
+										</span>
+									</div>
 									<div class="activity-grid" role="group" aria-label="Time period for the map layer and charts">
 										{#each WINDOWS as w (w.id)}
 											<button
@@ -449,16 +490,6 @@
 											</button>
 										{/each}
 									</div>
-									<p class="section-desc window-note">
-										{activeWindow.long}.
-										{#if activityWindow !== "both"}
-											The 2019–22 and 2023–25 data come from different providers, so they are shown
-											separately; Jan–Jun 2023 is left out.
-										{:else}
-											Averages the two periods with equal weight on the map; the charts show each period
-											side by side.
-										{/if}
-									</p>
 								</div>
 
 								{#if layerState.activity?.activeId}
@@ -467,19 +498,13 @@
 									)}
 									{#if selectedActivityItem}
 										{@render breaksLegend(selectedActivityItem, "%")}
-										<p class="section-desc legend-caption">
-											Share of the corridor's estimated visitors who live in each census
-											block group ({activeWindow.label}; quintiles of block groups with
-											any visitors). Gray areas had no estimated visitors. Estimates, not
-											counts of people.
-										</p>
 									{/if}
 								{/if}
 							</div>
 						{/if}
 
 						<p class="device-stat">
-							<span class="device-stat-label">Est. Devices / Month (2025)</span>
+							<span class="device-stat-label">Estimated Number of Devices Sampled / Month</span>
 							<span class="device-stat-value" class:placeholder={deviceStat === null}>
 								{deviceStat !== null ? `≈ ${fmtInt(deviceStat)}` : "—"}
 							</span>
@@ -1293,31 +1318,134 @@
 		margin-top: 0;
 	}
 
-	.legend-caption {
-		margin: 4px 0 0;
+	/* A section heading with an (i) beside it: the heading's own bottom
+	   margin moves to the row. */
+	.label-row.heading-row {
+		margin-bottom: 10px;
+	}
+
+	.heading-row .section-heading {
+		margin-bottom: 0;
 	}
 
 	.window-switch {
 		margin-top: 14px;
 	}
 
-	.window-note {
-		margin: 6px 0 0;
-		font-size: 0.68rem;
+	/* Extra room between the Time period buttons and the legend. */
+	.profile-activity .legend {
+		margin-top: 20px;
+	}
+
+	/* Label with an (i) button beside it; the note shows on hover or focus. */
+	.label-row {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		margin-bottom: 6px;
+	}
+
+	.label-row .layer-group-label {
+		margin-bottom: 0;
+	}
+
+	.info {
+		position: relative;
+		display: inline-flex;
+	}
+
+	.info-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		height: 16px;
+		padding: 0;
+		border: none;
+		border-radius: 50%;
+		background: transparent;
+		cursor: pointer;
+	}
+
+	.info-btn svg {
+		width: 13px;
+		height: 13px;
+		fill: none;
+		stroke: var(--muted);
+		stroke-width: 1.3;
+		stroke-linecap: round;
+	}
+
+	.info-btn .info-dot {
+		fill: var(--muted);
+		stroke: none;
+	}
+
+	.info-btn:hover svg,
+	.info-btn:focus-visible svg {
+		stroke: var(--ink);
+	}
+
+	.info-btn:hover .info-dot,
+	.info-btn:focus-visible .info-dot {
+		fill: var(--ink);
+	}
+
+	.info-btn:focus-visible {
+		outline: 2px solid var(--oak-green);
+		outline-offset: 1px;
+	}
+
+	/* Opens below the icon, toward the right, so the panel's edge
+	   doesn't clip it. */
+	.info-tip {
+		position: absolute;
+		top: calc(100% + 6px);
+		left: -8px;
+		z-index: 3;
+		width: 220px;
+		max-width: calc(100vw - 48px);
+		padding: 8px 10px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: #fff;
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+		color: var(--text);
+		font-size: 0.7rem;
+		font-weight: 400;
+		line-height: 1.45;
+		opacity: 0;
+		visibility: hidden;
+		pointer-events: none;
+		transition:
+			opacity 0.12s,
+			visibility 0s linear 0.12s;
+	}
+
+	/* Shows only while hovered (or reached with the keyboard, which
+	   doesn't trigger on mouse clicks), so clicking doesn't pin it open. */
+	.info:hover .info-tip,
+	.info-btn:focus-visible + .info-tip {
+		opacity: 1;
+		visibility: visible;
+		transition: opacity 0.12s;
 	}
 
 	/* ── Device estimate ────────────────────────────────────────────────── */
 
-	/* Single headline figure at the foot of the section: label left,
-	   value right, on one line under a thin rule. */
+	/* Single headline figure at the foot of the section, under the
+	   legend: label left, value right, on one line. */
 	.device-stat {
 		display: flex;
 		align-items: baseline;
 		justify-content: space-between;
 		gap: 12px;
-		margin: 14px 0 0;
-		padding-top: 10px;
-		border-top: 1px solid var(--line);
+		margin: 10px 0 0;
+	}
+
+	/* Less room under the device line, before the divider. */
+	.panel-section.visitors-section {
+		padding-bottom: 6px;
 	}
 
 	.device-stat-label {
@@ -1327,7 +1455,7 @@
 
 	.device-stat-value {
 		font-weight: 700;
-		font-size: 0.9rem;
+		font-size: 0.72rem;
 		color: var(--ink);
 	}
 
