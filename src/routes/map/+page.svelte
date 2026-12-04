@@ -6,23 +6,19 @@
     import EastBayMap from "$lib/maps/EastBayMap.svelte";
     import EastBayPanel from "$lib/maps/EastBayPanel.svelte";
 
-    import { onMount } from "svelte";
-    import {
-        makeInitialLayerState,
-        getRandomCorridorId,
-    } from "../../lib/maps/LayerConfig.js";
+    import { makeInitialLayerState } from "../../lib/maps/LayerConfig.js";
     import corridorPolygons from '../../data/OAK_BIDs.geo.json';
 
     let map = $state(null);
+    // No corridor selected when the page first loads.
     let selectedCorridorId = $state(null);
     let layerState = $state(makeInitialLayerState());
     // Which data period the Activity layers and charts show: S3 (2023–25), S1 (2019–22) or both averaged
     let activityWindow = $state("S3");
-
-    // Select a random corridor once the page is running in the browser.
-    onMount(() => {
-        selectedCorridorId = getRandomCorridorId();
-    });
+    // Which panel tab is open. The map uses it for its camera (default view
+    // on Activity, the catchment area on the other tabs) and draws the
+    // catchment area only on Neighbourhood Profile.
+    let activeTab = $state("activity");
 
     const corridors = corridorPolygons.features
         .map((f) => ({
@@ -48,11 +44,17 @@
 
 <div class="layout">
     <div class="panel-wrap">
-        <EastBayPanel bind:selectedCorridorId bind:layerState bind:activityWindow />
+        <EastBayPanel bind:selectedCorridorId bind:layerState bind:activityWindow bind:activeTab />
     </div>
 
     <div class="map-wrap">
-        <EastBayMap bind:map bind:selectedCorridorId {layerState} {activityWindow} />
+        <EastBayMap
+            bind:map
+            bind:selectedCorridorId
+            {layerState}
+            {activityWindow}
+            {activeTab}
+        />
     </div>
 </div>
 
@@ -80,7 +82,7 @@
         width: 400px;
         height: 100%;
         flex-shrink: 0;
-        border-right: 1px solid var(--brandGray);
+        border-right: 1px solid #000;
         overflow: hidden;
         z-index: 10;
     }
@@ -95,8 +97,11 @@
 
     /* ── Mobile: stack vertically ────────────────────────────────────────── */
     /*
-		Map takes the top 55%, panel the bottom 45%.
-		Flip the visual order so the map is always at top of screen.
+		Header (with the corridor dropdown) on top, then the map, then the
+		rest of the panel (tabs, content, project description, footer).
+		.panel-wrap steps aside (display: contents) so EastBayPanel's header,
+		body and footer sit directly in this column; EastBayPanel gives them
+		order 0, 2 and 3 around the map's order 1.
 	*/
     @media (max-width: 768px) {
         .layout {
@@ -104,16 +109,13 @@
         }
 
         .panel-wrap {
-            width: 100vw;
-            height: 45dvh;
-            border-right: none;
-            border-top: 1px solid var(--brandGray);
-            order: 2;
+            display: contents;
         }
 
         .map-wrap {
+            flex: none;
             width: 100vw;
-            height: 55dvh;
+            height: 45dvh;
             order: 1;
         }
     }

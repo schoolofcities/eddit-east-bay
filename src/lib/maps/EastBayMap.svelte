@@ -51,7 +51,13 @@
 		selectedCorridorId = $bindable(null),
 		layerState = $bindable({}),
 		activityWindow = "S3", // S3 | S1 | both: which data period the Activity layers show
+		// Which panel tab is open: activity | business | neighbourhood. Sets
+		// the camera (see below) and whether the catchment area is drawn.
+		activeTab = "activity",
 	} = $props();
+
+	// The catchment area is drawn only on the Neighbourhood Profile tab.
+	const showCatchment = $derived(activeTab === "neighbourhood");
 
 	// Each on-map toggle, paired with the layer group it belongs to.
 	const MAP_TOGGLES = MAP_TOGGLE_IDS.map((id) => {
@@ -902,12 +908,24 @@
 		}
 	}
 
-	// Ease the map to fit the selected corridor's catchment area. Falls back
-	// to the corridor's own boundary if it has no catchment polygon.
+	// Camera follows the open tab and the selected corridor:
+	// - Activity: back out to the default view of Oakland, so the visitor
+	//   origins across the city are in view.
+	// - Business Composition / Neighbourhood Profile: ease to fit the
+	//   selected corridor's catchment area (falling back to the corridor's
+	//   own boundary if it has no catchment polygon). With no corridor
+	//   selected, the map stays where it is.
 	// cameraForBounds works out the center/zoom that fits the extent, and
 	// easeTo moves there directly (fitBounds would use a flyTo-style arc).
 	$effect(() => {
-		if (!selectedCorridorId || !mapLoaded || !map) return;
+		if (!mapLoaded || !map) return;
+
+		if (activeTab === "activity") {
+			map.easeTo({ center: MAP_CENTER, zoom: MAP_ZOOM, bearing: 0 });
+			return;
+		}
+
+		if (!selectedCorridorId) return;
 		const feature =
 			getCatchmentFeature(selectedCorridorId) ??
 			CORRIDOR_BOUNDARIES.features.find(
@@ -923,10 +941,13 @@
 	});
 
 	// Catchment-area underlay only ever shows the selected corridor's own
-	// polygon (filtered by FID) — hidden entirely when nothing is selected.
+	// polygon (filtered by FID) — hidden entirely when nothing is selected,
+	// or when showCatchment is off (any tab but Neighbourhood Profile).
 	$effect(() => {
 		if (!mapLoaded) return;
-		const feature = getCatchmentFeature(selectedCorridorId);
+		const feature = showCatchment
+			? getCatchmentFeature(selectedCorridorId)
+			: null;
 		const visibility = feature ? "visible" : "none";
 		const filter = feature
 			? ["==", ["get", "FID"], feature.properties.FID]
@@ -1127,7 +1148,7 @@
 	}
 
 	.toggle-label {
-		font-family: "Public Sans", sans-serif;
+		font-family: "Open Sans", OpenSans, sans-serif;
 		font-size: 0.72rem;
 		color: rgb(30, 60, 80);
 		line-height: 1.3;
@@ -1146,7 +1167,7 @@
 		background: rgba(44, 104, 61, 0.92);
 		color: #fff;
 		border-radius: 4px;
-		font-family: OpenSans, sans-serif;
+		font-family: "Open Sans", OpenSans, sans-serif;
 		font-size: 0.75rem;
 		line-height: 1.3;
 		max-width: 220px;
