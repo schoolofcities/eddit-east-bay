@@ -1,12 +1,11 @@
-import { h as attr_style, b as attr, f as bind_props, T as stringify, e as escape_html, p as pop, a as push, c as ensure_array_like, d as attr_class, V as clsx, k as head } from "../../chunks/index.js";
-/* empty css                         */
+import { T as attr_style, b as attr, f as bind_props, V as stringify, e as escape_html, p as pop, a as push, c as ensure_array_like, d as attr_class, W as clsx, k as head } from "../../chunks/index.js";
+import { h as headerLogo } from "../../chunks/sofc-uoft-logo-blue-colour.js";
 import { j as fallback } from "../../chunks/utils.js";
 function html(value) {
   var html2 = String(value ?? "");
   var open = "<!---->";
   return open + html2 + "<!---->";
 }
-const logoLight = "/eddit-east-bay/_app/immutable/assets/sofc-uoft-logo-blue-colour.CE9pTg4p.svg";
 const logos = "/eddit-east-bay/_app/immutable/assets/sofc-uoft-logo-white-colour.BXkjstT2.svg";
 const LogoBlack = "/eddit-east-bay/_app/immutable/assets/sofc-uoft-logo-black.C_a__8RB.svg";
 const LogoWhite = "/eddit-east-bay/_app/immutable/assets/sofc-uoft-logo-white.DQHODoDx.svg";
@@ -20,7 +19,7 @@ function LogoTop($$payload, $$props) {
   $$payload.out += `<div class="logo-container svelte-hd60fy"${attr_style(`background-color: ${stringify(backgroundColor)}`)}><a href="https://schoolofcities.utoronto.ca/" target="_blank" class="logo-link">`;
   if (logoType === "Blue") {
     $$payload.out += "<!--[-->";
-    $$payload.out += `<img${attr("src", logoLight)} alt="UofT and School of Cities logos" class="logo svelte-hd60fy"/>`;
+    $$payload.out += `<img${attr("src", headerLogo)} alt="UofT and School of Cities logos" class="logo svelte-hd60fy"/>`;
   } else {
     $$payload.out += "<!--[!-->";
     if (logoType === "White") {

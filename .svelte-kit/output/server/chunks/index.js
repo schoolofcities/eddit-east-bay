@@ -272,6 +272,11 @@ function ensure_array_like(array_like_or_iterator) {
   }
   return [];
 }
+function props_id(payload) {
+  const uid = payload.uid();
+  payload.out += "<!--#" + uid + "-->";
+  return uid;
+}
 function maybe_selected(payload, value) {
   return value === payload.select_value ? " selected" : "";
 }
@@ -295,9 +300,10 @@ export {
   setContext as Q,
   ROOT_EFFECT as R,
   STATE_SYMBOL as S,
-  stringify as T,
+  attr_style as T,
   UNOWNED as U,
-  clsx as V,
+  stringify as V,
+  clsx as W,
   push as a,
   attr as b,
   ensure_array_like as c,
@@ -305,7 +311,7 @@ export {
   escape_html as e,
   bind_props as f,
   getContext as g,
-  attr_style as h,
+  props_id as h,
   copy_payload as i,
   assign_payload as j,
   head as k,

@@ -20,10 +20,10 @@
 	import bartStops from "../../data/transit/BART-stops.geo.json";
 	import bartStopsBuffer from "../../data/transit/BART-stops-buffer.geo.json";
 	import boundaryMask from "../../data/reference/OAK_boundary_mask.geo.json";
+	import cityBoundary from "../../data/reference/OAK_boundary.geo.json";
 	import neighbourhoodLabels from "../../data/reference/OAK_neighborhood_labels.geo.json";
 	import councilDistricts from "../../data/reference/OAK_council_districts.geo.json";
 	import districtMask from "../../data/reference/OAK_district_mask.geo.json";
-	import districtLabels from "../../data/reference/OAK_district_labels.geo.json";
 	
 	import corridorsGeo from "../../data/corridors/OAK_CORRIDORS.geo.json";
 	import oaklandCensus from "../../data/census/OAK_BG.geo.json";
@@ -176,7 +176,7 @@
 		layers: basemapLayers,
 	};
 
-	const MAP_CENTER = [-122.28579885398307, 37.80632466850597];
+	const MAP_CENTER = [-122.20863, 37.79433]; // [lng, lat]
 	const MAP_ZOOM = 11;
 	const MAP_MIN_ZOOM = 10;
 	const MAP_MAX_ZOOM = 16;
@@ -220,6 +220,7 @@
 			addBoundaryMask();
 			addDemographyLayers();
 			addActivityLayers();
+			addCityBoundary();
 			addNeighbourhoods();
 			addCouncilDistricts();
 			// addBids();
@@ -228,6 +229,17 @@
 			addCatchmentAreas();
 			// Neighbourhood names draw above everything else, corridors included.
 			map.moveLayer("ref-neighbourhoods-label");
+			// Transit (buffer, casing, line, stops, labels) goes on top of
+			// everything, in this order, so stations sit above the lines.
+			for (const id of [
+				"transit-rail-buffer",
+				"transit-rail-casing",
+				"transit-rail",
+				"transit-rail-stops",
+				"transit-rail-stops-label",
+			]) {
+				if (map.getLayer(id)) map.moveLayer(id);
+			}
 			styleMajorStreetNames();
 			// map.getStyle()
 			// 	.layers.filter((layer) => layer.id.includes("name"))
@@ -329,6 +341,29 @@
 			paint: {
 				"line-color": "grey",
 				"line-width": 0,
+			},
+		});
+	}
+
+	// Oakland city limit (../../data/reference/OAK_boundary.geo.json) as a
+	// thin black line, shown on every tab. Added right after the Activity
+	// fills so it draws on top of them, but below the corridors and labels.
+	function addCityBoundary() {
+		if (!map) return;
+
+		map.addSource("oak-city-boundary", {
+			type: "geojson",
+			data: cityBoundary,
+		});
+
+		map.addLayer({
+			id: "oak-city-boundary-line",
+			type: "line",
+			source: "oak-city-boundary",
+			paint: {
+				"line-color": "#000000",
+				"line-width": 1,
+				"line-opacity": 1,
 			},
 		});
 	}
@@ -577,6 +612,24 @@
 			data: bartLines,
 		});
 
+		// White casing drawn just under the rail lines so they stand out
+		// against the Activity / demography fills.
+		map.addLayer({
+			id: "transit-rail-casing",
+			type: "line",
+			source: "bart-lines",
+			paint: {
+				"line-color": "#ffffff",
+				"line-width": 4,
+				"line-opacity": 1,
+			},
+			layout: {
+				visibility: "none",
+				"line-cap": "round",
+				"line-join": "round",
+			},
+		});
+
 		map.addLayer({
 			id: "transit-rail",
 			type: "line",
@@ -796,8 +849,8 @@
 	}
 
 	// City Council District boundaries (../../data/OAK_council_districts.geo.json),
-	// bound to the "City Council Districts" reference toggle. Same treatment
-	// as neighborhoods — thin black outline, no fill/labels yet.
+	// bound to the "City Council Districts" reference toggle: thin black
+	// outline plus the district number, both from the same GeoJSON.
 	function addCouncilDistricts() {
 		if (!map) return;
 
@@ -834,9 +887,25 @@
 			layout: { visibility: "none" },
 		});
 
+		// One label per district, at the centroid of its largest ring (same
+		// helper the corridor dots use), carrying the polygon's "number".
 		map.addSource("council-districts-labels", {
 			type: "geojson",
-			data: districtLabels,
+			data: {
+				type: "FeatureCollection",
+				features: councilDistricts.features
+					.map((f) => {
+						const coordinates = featureCentroid(f.geometry);
+						return coordinates
+							? {
+									type: "Feature",
+									properties: { number: f.properties.number },
+									geometry: { type: "Point", coordinates },
+								}
+							: null;
+					})
+					.filter(Boolean),
+			},
 		});
 
 		map.addLayer({
@@ -845,7 +914,7 @@
 			source: "council-districts-labels",
 			minzoom: 10,
 			layout: {
-				"text-field": ["get", "number"],
+				"text-field": ["to-string", ["get", "number"]],
 				"text-font": ["Open Sans Regular", "Arial Unicode MS Regular"],
 				"text-size": 16,
 				"text-anchor": "center",
@@ -996,6 +1065,13 @@
 
 					// MOBILITY
 					case "transit-rail":
+						if (map.getLayer("transit-rail-casing")) {
+							map.setLayoutProperty(
+								"transit-rail-casing",
+								"visibility",
+								visibility,
+							);
+						}
 						if (map.getLayer("transit-rail")) {
 							map.setLayoutProperty(
 								"transit-rail",
