@@ -20,7 +20,15 @@
 		selectedCorridorId = null, // the corridor's name as drawn on the map
 		period = "all", // all | evening | nine-five | weekdays | weekends (follows the Activity layer)
 		windowId = "S3", // S3 | S1 | both (the time-period switch in the panel)
+		// Which part to draw: "summary" (small-sample warning + highlights),
+		// "details" (the charts, from Monthly Activity on) or "all" (both).
+		// On wide screens the panel shows the summary and a second panel to
+		// the right of the map shows the details.
+		part = "all",
 	} = $props();
+
+	const showSummary = $derived(part !== "details");
+	const showDetails = $derived(part !== "summary");
 
 	const PERIOD_LABEL = {
 		all: "all visits",
@@ -305,36 +313,12 @@
 	<p class="empty">Loading activity profile…</p>
 {:else}
 	<div class="ap">
+		{#if showSummary}
 		{#if smallSample}
 			<p class="warn">
 				<strong>Small sample.</strong> Few devices were seen in this corridor, so values below are noisy. Interpret with caution.
 			</p>
 		{/if}
-
-		<details class="about">
-			<summary>About this data: what it shows and what it can't</summary>
-			<ul>
-				<li>
-					Estimates come from <strong>anonymised mobile-device location data</strong>. They describe patterns
-					of visits by devices with a known Bay Area home, not counts of people.
-				</li>
-				<li>
-					The data come from <strong>two different providers</strong>: 2019–22 and mid-2023–25. They do not
-					overlap and record visits differently, so <strong>levels cannot be joined across the break</strong>.
-					Charts draw each period separately.
-				</li>
-				<li>
-					Jan–Jun 2023 is <strong>left out</strong> because its sample is far too small to be reliable.
-				</li>
-				<li>
-					Across the break, only <strong>relative</strong> measures are compared: a corridor's share of all
-					{nCorridors} corridors' activity (with a grey uncertainty band) and how corridors rank against each other.
-					Repeat visits, weekday/weekend and daytime/evening splits, and district origin are compared within a
-					period only.
-				</li>
-				<li>Home areas are census block groups; values are shown as shares, never raw counts.</li>
-			</ul>
-		</details>
 
 		<!-- Highlights -->
 		<ul class="highlights">
@@ -342,14 +326,45 @@
 				<li><strong>{h.strong}</strong> {h.text}</li>
 			{/each}
 		</ul>
+		{/if}
 
+		{#if showDetails}
 		<!-- Monthly activity -->
 		<div class="block">
-			<div class="block-head">
+			<div class="block-head stacked">
 				<h3>Monthly Activity <span class="per">· {PERIOD_LABEL[period]}</span></h3>
-				<div class="seg" role="group" aria-label="Chart view">
-					<button type="button" class:on={mode === "trend"} onclick={() => (mode = "trend")}>Trend</button>
-					<button type="button" class:on={mode === "share"} onclick={() => (mode = "share")}>Share of all corridors</button>
+				<div class="head-title">
+					<div class="seg" role="group" aria-label="Chart view">
+						<button type="button" class:on={mode === "trend"} onclick={() => (mode = "trend")}>Trend</button>
+						<button type="button" class:on={mode === "share"} onclick={() => (mode = "share")}>Share of all corridors</button>
+					</div>
+					<!-- Hover (or keyboard focus) shows how to read the current view. -->
+					<span class="info">
+						<button
+							type="button"
+							class="info-btn"
+							aria-label={mode === "trend" ? "About the Trend view" : "About the Share of all corridors view"}
+							aria-describedby="monthly-view-tip"
+						>
+							<svg viewBox="0 0 16 16" aria-hidden="true">
+								<circle cx="8" cy="8" r="7" />
+								<path d="M8 7v4.5" />
+								<circle class="info-dot" cx="8" cy="4.6" r="0.9" />
+							</svg>
+						</button>
+						<span id="monthly-view-tip" class="info-tip" role="tooltip">
+							{#if mode === "trend"}
+								Each line is indexed to the average of <strong>its own first 12 months = 100</strong>, so you can read
+								change <em>within</em> each period (e.g. the COVID drop and recovery). The two lines are different data
+								providers: don't compare their heights.
+							{:else}
+								The corridor's share of the combined activity of all {nCorridors} corridors, which removes each
+								provider's overall scale so the two periods can be compared. The grey band shows how far the 2023–25
+								line could sit from the 2022 level <em>from the change of provider alone</em>; a line outside it signals
+								a real shift.
+							{/if}
+						</span>
+					</span>
 				</div>
 			</div>
 			<LineChart
@@ -371,23 +386,34 @@
 				{#if mode === "trend"}<span><i class="ref-sw"></i>100 = average of the period's first 12 months</span>{/if}
 				{#if mode === "share"}<span><i class="band-sw"></i>Uncertainty from the change of data provider</span>{/if}
 			</div>
-			<p class="cap">
-				{#if mode === "trend"}
-					Each line is indexed to the average of <strong>its own first 12 months = 100</strong>, so you can read change
-					<em>within</em> each period (e.g. the COVID drop and recovery). The two lines are different data
-					providers: don't compare their heights.
-				{:else}
-					The corridor's share of the combined activity of all {nCorridors} corridors, which removes each provider's
-					overall scale so the two periods can be compared. The grey band shows how far the 2023–25 line could sit
-					from the 2022 level <em>from the change of provider alone</em>; a line outside it signals a real shift.
-				{/if}
-			</p>
 		</div>
 
 		<!-- Repeat visitors -->
 		<div class="block">
 			<div class="block-head">
-				<h3>Repeat Visitors</h3>
+				<div class="head-title">
+					<h3>Repeat Visitors</h3>
+					<!-- Hover (or keyboard focus) shows the note. -->
+					<span class="info">
+						<button
+							type="button"
+							class="info-btn"
+							aria-label="About repeat visitors"
+							aria-describedby="repeat-visitors-tip"
+						>
+							<svg viewBox="0 0 16 16" aria-hidden="true">
+								<circle cx="8" cy="8" r="7" />
+								<path d="M8 7v4.5" />
+								<circle class="info-dot" cx="8" cy="4.6" r="0.9" />
+							</svg>
+						</button>
+						<span id="repeat-visitors-tip" class="info-tip" role="tooltip">
+							Share of devices seen on two or more days in a six-month period. The 2023–25 provider records
+							fewer pings per device, so its repeat rates run lower: <strong>read each line on its own</strong>,
+							not the drop between them.
+						</span>
+					</span>
+				</div>
 				{@render chip(ruleChip("repeat_pct"))}
 			</div>
 			<LineChart
@@ -400,10 +426,6 @@
 				readout={repeatReadout}
 				ariaLabel="Repeat visitors by half-year"
 			/>
-			<p class="cap">
-				Share of devices seen on two or more days in a six-month period. The 2023–25 provider records fewer pings
-				per device, so its repeat rates run lower: <strong>read each line on its own</strong>, not the drop between them.
-			</p>
 		</div>
 
 		<!-- Weekday vs weekend -->
@@ -418,20 +440,57 @@
 		<!-- Daytime vs evening -->
 		<div class="block">
 			<div class="block-head">
-				<h3>Daytime vs. Evening</h3>
+				<div class="head-title">
+					<h3>Daytime vs. Evening</h3>
+					<!-- Hover (or keyboard focus) shows the note. -->
+					<span class="info">
+						<button
+							type="button"
+							class="info-btn"
+							aria-label="About daytime vs. evening"
+							aria-describedby="daytime-evening-tip"
+						>
+							<svg viewBox="0 0 16 16" aria-hidden="true">
+								<circle cx="8" cy="8" r="7" />
+								<path d="M8 7v4.5" />
+								<circle class="info-dot" cx="8" cy="4.6" r="0.9" />
+							</svg>
+						</button>
+						<span id="daytime-evening-tip" class="info-tip" role="tooltip">
+							Share of visits in the evening versus weekday daytime. The evening window is shorter than the
+							daytime one, so compare with the typical corridor marker rather than against 50%.
+						</span>
+					</span>
+				</div>
 				{@render chip(ruleChip("evening_pct"))}
 			</div>
 			<StackedBar rows={eveningRows} />
-			<p class="cap">
-				Share of visits in the evening versus weekday daytime. The evening window is shorter than the daytime one, so
-				compare with the typical corridor marker rather than against 50%.
-			</p>
 		</div>
 
 		<!-- Council district origin -->
 		<div class="block">
 			<div class="block-head">
-				<h3>Council District Origin <span class="per">· {PERIOD_LABEL[period]}</span></h3>
+				<div class="head-title">
+					<h3>Council District Origin <span class="per">· {PERIOD_LABEL[period]}</span></h3>
+					<!-- Hover (or keyboard focus) shows the note. -->
+					<span class="info">
+						<button
+							type="button"
+							class="info-btn"
+							aria-label="About council district origin"
+							aria-describedby="district-origin-tip"
+						>
+							<svg viewBox="0 0 16 16" aria-hidden="true">
+								<circle cx="8" cy="8" r="7" />
+								<path d="M8 7v4.5" />
+								<circle class="info-dot" cx="8" cy="4.6" r="0.9" />
+							</svg>
+						</button>
+						<span id="district-origin-tip" class="info-tip" role="tooltip">
+							Share of all visitors, by the council district they live in.
+						</span>
+					</span>
+				</div>
 				{@render chip(ruleChip("in_district_pct"))}
 			</div>
 			{#if districtSet}
@@ -440,10 +499,8 @@
 					(<strong>D{c.primary_district}</strong>{c.touched_districts.length > 1 ? `; it also touches D${c.touched_districts.filter((d) => d !== c.primary_district).join(", D")}` : ""}).
 				</p>
 				<DistrictBars datasets={districtSets} ownDistrict={c.primary_district} districts={meta.districts} />
-				<p class="cap">
-					Share of all visitors, by the council district they live in ({districtSet.label.toLowerCase()}). About
-					<strong>{(outsideOakland ?? 0).toFixed(0)}%</strong> live outside Oakland.
-					{#if windowId === "both"}This view averages the two periods with equal weight.{/if}
+				<p class="district-lead">
+					<strong>{(outsideOakland ?? 0).toFixed(0)}%</strong> of visitors live outside of Oakland.
 				</p>
 			{/if}
 		</div>
@@ -467,6 +524,7 @@
 				(1 = most local).
 			</p>
 		</div>
+		{/if}
 	</div>
 {/if}
 
@@ -474,7 +532,7 @@
 	.ap {
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		gap: 12px;
 	}
 
 	.empty {
@@ -491,45 +549,6 @@
 		background: #fbf6e4;
 		font-size: 0.7rem;
 		line-height: 1.4;
-		color: var(--oak-text, rgb(30, 60, 80));
-	}
-
-	/* About this data */
-	.about {
-		border: 1px solid var(--brandGray, #ddd);
-		border-radius: 4px;
-		background: #fafaf8;
-	}
-	.about summary {
-		cursor: pointer;
-		padding: 7px 10px;
-		font-size: 0.7rem;
-		font-weight: 600;
-		color: var(--oak-green-dark, #1e4a2a);
-		list-style: none;
-		display: flex;
-		align-items: center;
-		gap: 6px;
-	}
-	.about summary::-webkit-details-marker {
-		display: none;
-	}
-	.about summary::before {
-		content: "▸";
-		font-size: 0.7rem;
-		transition: transform 0.15s;
-	}
-	.about[open] summary::before {
-		transform: rotate(90deg);
-	}
-	.about ul {
-		margin: 0;
-		padding: 0 12px 10px 26px;
-		display: flex;
-		flex-direction: column;
-		gap: 5px;
-		font-size: 0.7rem;
-		line-height: 1.45;
 		color: var(--oak-text, rgb(30, 60, 80));
 	}
 
@@ -569,12 +588,29 @@
 		flex-direction: column;
 		gap: 6px;
 	}
+
+	/* A horizontal rule between sections (each chart, and the summary
+	   above the first chart), the same 1px black as the panel's dividers.
+	   It runs the panel's full width: the block reaches out over the
+	   panel's 16px side padding and pads itself back in by the same amount. */
+	.ap > * + .block {
+		border-top: 1px solid #000;
+		margin-inline: -16px;
+		padding: 12px 16px 0;
+	}
 	.block-head {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		flex-wrap: wrap;
 		gap: 4px 8px;
+	}
+	/* Heading on its own line, with the control underneath (Monthly
+	   Activity's Trend / Share switch), whatever the width. */
+	.block-head.stacked {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
 	}
 	h3 {
 		margin: 0;
@@ -610,6 +646,94 @@
 	}
 	.district-lead strong {
 		color: var(--oak-green-dark, #1e4a2a);
+	}
+
+	/* Heading with an (i) beside it; the note shows on hover or keyboard
+	   focus (same look as the panel's tooltips). Mouse clicks don't pin
+	   it open. */
+	.head-title {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+	}
+	/* The note is positioned against the whole heading row (not the
+	   icon), and spans exactly its width, so it can never stick out past
+	   the panel and cause sideways scrolling. */
+	.block-head {
+		position: relative;
+	}
+	.info {
+		display: inline-flex;
+	}
+	.info-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		height: 16px;
+		padding: 0;
+		border: none;
+		border-radius: 50%;
+		background: transparent;
+		cursor: pointer;
+	}
+	.info-btn svg {
+		width: 13px;
+		height: 13px;
+		fill: none;
+		stroke: #777777;
+		stroke-width: 1.3;
+		stroke-linecap: round;
+	}
+	.info-btn .info-dot {
+		fill: #777777;
+		stroke: none;
+	}
+	.info-btn:hover svg,
+	.info-btn:focus-visible svg {
+		stroke: #333333;
+	}
+	.info-btn:hover .info-dot,
+	.info-btn:focus-visible .info-dot {
+		fill: #333333;
+	}
+	.info-btn:focus-visible {
+		outline: 2px solid var(--oak-green, #2c683d);
+		outline-offset: 1px;
+	}
+	.info-tip {
+		position: absolute;
+		top: calc(100% + 6px);
+		left: 0;
+		right: 0;
+		z-index: 3;
+		box-sizing: border-box;
+		padding: 8px 10px;
+		border: 1px solid #d4d4d4;
+		border-radius: 6px;
+		background: #fff;
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+		color: #444444;
+		font-size: 0.7rem;
+		font-weight: 400;
+		line-height: 1.45;
+		text-transform: none;
+		letter-spacing: 0;
+		opacity: 0;
+		visibility: hidden;
+		pointer-events: none;
+		transition:
+			opacity 0.12s,
+			visibility 0s linear 0.12s;
+	}
+	.info-tip strong {
+		color: #333333;
+	}
+	.info:hover .info-tip,
+	.info-btn:focus-visible + .info-tip {
+		opacity: 1;
+		visibility: visible;
+		transition: opacity 0.12s;
 	}
 
 	/* Segmented control */

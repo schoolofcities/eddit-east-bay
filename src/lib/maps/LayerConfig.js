@@ -1,5 +1,5 @@
-import corridorBoundaries from "../../data/OAK_CORRIDORS.geo.json";
-import catchmentBoundaries from "../../data/OAK_catchment_area.geo.json";
+import corridorBoundaries from "../../data/corridors/OAK_CORRIDORS.geo.json";
+import catchmentBoundaries from "../../data/corridors/OAK_catchment_area_final.geo.json";
 import legendBreaks from "../../data/activity/legend_breaks.json";
 
 
@@ -51,6 +51,8 @@ export const LAYER_GROUPS = [
 		label: "Activity",
 		exclusive: true,
 		ui: "radio-toggles",
+		// Layer switched on when the page first loads.
+		defaultId: "activity-all",
 		items: [
 			// Quintile breaks (% share of the corridor's visitors per block group), from
 			// analysis/activity/03_corridor_home_origin_by_bg.ipynb. The same breaks
@@ -159,7 +161,7 @@ export function makeInitialLayerState() {
 
 	for (const group of LAYER_GROUPS) {
 		if (group.exclusive) {
-			state[group.id] = { activeId: null };
+			state[group.id] = { activeId: group.defaultId ?? null };
 			continue;
 		}
 

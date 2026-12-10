@@ -1,8 +1,8 @@
 <script>
+	import { tick } from "svelte";
 	import {
 		LAYER_GROUPS,
 		CORRIDORS,
-		CATCHMENT_STYLE,
 		getCatchmentFeature,
 		getCorridorFid,
 	} from "./LayerConfig.js";
@@ -11,7 +11,9 @@
 	import CatchmentQuintile from "./CatchmentQuintile.svelte";
 	import { MAP_TOGGLE_IDS } from "./EastBayMap.svelte";
 	import ActivityProfile from "$lib/activity/ActivityProfile.svelte";
-	import { WINDOWS, loadCorridorMetrics, getActivityEntry, fmtInt } from "$lib/activity/activityData.js";
+	import { WINDOWS, loadMeta, loadCorridorMetrics, getActivityEntry, fmtInt } from "$lib/activity/activityData.js";
+	import headerLogo from "../../assets/sofc-uoft-logo-blue-colour.svg";
+	import oaklandCensus from "../../data/census/OAK_BG.geo.json";
 
 	// Per-dataset threshold (%) below which categories are grouped into
 	// "Other" in the stacked bar. Keys are dataset ids from BusinessData.js.
@@ -38,14 +40,18 @@
 		(g) => g.id === "demography",
 	).items;
 
-	// The activity layers are chosen from the corridor profile, right under
-	// its stat cards, rather than from the Map Layers list.
+	// The activity layers are chosen from the Activity tab, right under the
+	// corridor's stat cards, rather than from the Map Layers list.
 	const ACTIVITY_GROUP = LAYER_GROUPS.find((g) => g.id === "activity");
 
+	// Label of the averaged time-period button, as shown on the button, for
+	// the Time period tooltip.
+	const BOTH_WINDOW_LABEL = WINDOWS.find((w) => w.id === "both")?.label ?? "Both";
+
 	// What's left for the Map Layers list: demography has its own section,
-	// activity sits in the corridor profile, and the layers in
-	// MAP_TOGGLE_IDS are buttons on the map itself. Groups left with no
-	// items are dropped, and the section hides if nothing remains.
+	// activity sits in the Activity tab, and the layers in MAP_TOGGLE_IDS are
+	// switches on the map itself. Groups left with no items are dropped, and
+	// the section hides if nothing remains.
 	const PANEL_LAYER_GROUPS = LAYER_GROUPS.filter(
 		(g) => g.id !== "demography" && g.id !== "activity",
 	)
@@ -55,12 +61,92 @@
 		}))
 		.filter((g) => g.items.length > 0);
 
+	// The three views of the panel, switched by the tab buttons under the
+	// header. Only one is shown at a time.
+	const TABS = [
+		{ id: "activity", label: "Activity" },
+		{ id: "business", label: "Business Composition" },
+		{ id: "neighbourhood", label: "Neighbourhood Profile" },
+	];
+
+
 	let {
-		selectedCorridorId = $bindable('null'),
+		selectedCorridorId = $bindable(null),
 		layerState = $bindable({}),
 		activityWindow = $bindable("S3"), // S3 | S1 | both: data period for the Activity layers and charts
 		corridors = CORRIDORS,
+		// Which tab is open. Bindable so the page can pass it to the map,
+		// which sets its camera and catchment area from it.
+		activeTab = $bindable("activity"),
+		// True when the page shows the activity charts in their own panel to
+		// the right of the map (wide screens). The Activity tab then keeps only
+		// the summary; on narrow screens it shows everything, as before.
+		splitActivity = false,
 	} = $props();
+
+	let descriptionOpen = $state(false);
+
+	// Scroll container for the tab content, and the tab buttons (for
+	// arrow-key focus). Plain variables: only read inside handlers.
+	let tabContent;
+
+	const tabButtons = [];
+
+	// Activity data shows on the map only while the Activity tab is open.
+	// Leaving the tab switches the layer off but remembers which one was on,
+	// and coming back switches that one on again.
+	let savedActivityId = null;
+
+	function selectTab(id) {
+		if (id === activeTab) return;
+
+		if (activeTab === "activity" && layerState.activity) {
+			savedActivityId = layerState.activity.activeId ?? null;
+			layerState.activity.activeId = null;
+		} else if (id === "activity" && layerState.activity && savedActivityId) {
+			layerState.activity.activeId = savedActivityId;
+			applyCrossGroupExclusion("activity", savedActivityId);
+			savedActivityId = null;
+		}
+
+		activeTab = id;
+		// Each tab starts at its top rather than wherever the last one was.
+		if (tabContent) tabContent.scrollTop = 0;
+	}
+
+	// Left/Right/Home/End move between tabs, as for a standard tab list.
+	function onTabKeydown(e, index) {
+		let next = null;
+		if (e.key === "ArrowRight") next = (index + 1) % TABS.length;
+		else if (e.key === "ArrowLeft") next = (index - 1 + TABS.length) % TABS.length;
+		else if (e.key === "Home") next = 0;
+		else if (e.key === "End") next = TABS.length - 1;
+		if (next === null) return;
+		e.preventDefault();
+		selectTab(TABS[next].id);
+		tabButtons[next]?.focus();
+	}
+
+	// Opening moves focus to the description's close button; closing puts it
+	// back on the bar, so keyboard users aren't left on a hidden element.
+	let descriptionBar;
+	let descriptionClose;
+
+	async function openDescription() {
+		descriptionOpen = true;
+		await tick(); // wait for `inert` to come off before focusing
+		descriptionClose?.focus({ preventScroll: true });
+	}
+
+	async function closeDescription() {
+		descriptionOpen = false;
+		await tick();
+		descriptionBar?.focus({ preventScroll: true });
+	}
+
+	function onWindowKeydown(e) {
+		if (e.key === "Escape" && descriptionOpen) closeDescription();
+	}
 
 	const selectedCorridor = $derived(
 		corridors.find((c) => c.id === selectedCorridorId) ?? null,
@@ -73,7 +159,18 @@
 	const activePeriod = $derived(
 		ACTIVITY_GROUP?.items.find((i) => i.id === layerState.activity?.activeId)?.key ?? "all",
 	);
-	const activeWindow = $derived(WINDOWS.find((w) => w.id === activityWindow) ?? WINDOWS[0]);
+
+	// Number of corridors in the activity data, for the Methodology note in
+	// the project description. Same small shared file the activity charts
+	// load; falls back to 21 until (or unless) it arrives.
+	let nCorridors = $state(21);
+	$effect(() => {
+		loadMeta()
+			.then((m) => {
+				if (m?.n_corridors) nCorridors = m.n_corridors;
+			})
+			.catch(() => {});
+	});
 
 	// Headline device estimate for the profile card: one corridor's small metrics file,
 	// shared (cached) with the activity charts below. Never blocks first paint.
@@ -94,8 +191,9 @@
 	});
 
 	// Quintile cut points (20th, 40th, 60th, 80th percentile) of each
-	// demography field across every corridor's catchment area, so each value
-	// in the catchment profile can show which quintile it falls in.
+	// demography field across every census block group in Oakland
+	// (OAK_BG.geo.json), so each value in the catchment profile shows which
+	// fifth of the city's block groups it falls in. Worked out once.
 	function quantile(sorted, p) {
 		const pos = (sorted.length - 1) * p;
 		const lo = Math.floor(pos);
@@ -103,10 +201,8 @@
 		return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 	}
 
-	const catchmentQuintiles = $derived.by(() => {
-		const features = corridors
-			.map((c) => getCatchmentFeature(c.id))
-			.filter(Boolean);
+	const catchmentQuintiles = (() => {
+		const features = oaklandCensus.features;
 
 		return Object.fromEntries(
 			DEMOGRAPHY_ITEMS.map((item) => {
@@ -124,12 +220,13 @@
 				];
 			}),
 		);
-	});
+	})();
 
 	// Business-composition distributions (sector, employee range, sales
 	// range, own/lease) — loaded from static CSVs and joined by FID, same
 	// as the catchment-area lookup above. Fetched async, so this is tracked
 	// as state and refreshed via an effect rather than a plain $derived.
+	// Lives here rather than in the tab, so switching tabs doesn't refetch.
 	let businessDistributions = $state([]);
 	let businessDistributionsLoading = $state(false);
 
@@ -196,7 +293,6 @@
 		applyCrossGroupExclusion(groupId, next);
 	}
 
-
 	function clearOtherExclusiveLayers(except) {
 		if (except !== "demography") layerState.demography.activeId = null;
 		if (except !== "activity") layerState.activity.activeId = null;
@@ -219,6 +315,8 @@
 		return layerState[group.id]?.[item.id] ?? false;
 	}
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} />
 
 {#snippet breaksLegend(item, suffix = "")}
 	<svg class="legend" width="100%" height="40">
@@ -254,474 +352,989 @@
 	</svg>
 {/snippet}
 
+{#snippet noCorridor(what)}
+	<p class="empty-state">
+		Select a corridor above or click on the map to view its {what}.
+	</p>
+{/snippet}
+
 <aside class="panel">
-	<!-- ── Header ─────────────────────────────────────────────────────── -->
+	<!-- ── Header (fixed, full width on desktop): title block (title, then
+	     "Corridor:" + dropdown) on the left, logo on the right. On phones
+	     the two stack around the map instead (see the mobile styles). ── -->
 	<header class="panel-header">
-		<span class="header-org">School of Cities | City of Oakland</span>
-		<h1 class="header-title">
-			Business Corridor & Mobility Map
-		</h1>
-		<p class="header-authors">Author One, Author Two &middot; 2026</p>
+		<div class="header-ident">
+			<h1 class="header-title">City of Oakland Business Corridor Map</h1>
+			<!-- Subtitle line: "Corridor:" and the corridor dropdown. -->
+			<div class="header-subtitle">
+				<span class="corridor-label" aria-hidden="true">Corridor:</span>
+				<!-- The corridor name doubles as the selector: a transparent native
+				     <select> sits over the name, so it opens the usual picker. -->
+				<div class="corridor-picker" class:empty={!selectedCorridor}>
+					<span class="corridor-title" aria-hidden="true">
+						{selectedCorridor?.name ?? "Select a corridor or click on the map"}
+					</span>
+					<svg class="corridor-chevron" viewBox="0 0 10 6" aria-hidden="true">
+						<path d="M0 0l5 6 5-6z" />
+					</svg>
+					<select
+						class="corridor-picker-select"
+						value={selectedCorridorId ?? ""}
+						onchange={(e) => {
+							selectedCorridorId = e.currentTarget.value || null;
+						}}
+						aria-label="Corridor"
+					>
+						<option value="">Select a corridor or click on the map</option>
+						{#each corridors as corridor (corridor.id)}
+							<option value={corridor.id}>{corridor.name}</option>
+						{/each}
+						{#if corridors.length === 0}
+							<option value="" disabled>(Corridors not yet loaded)</option>
+						{/if}
+					</select>
+				</div>
+			</div>
+		</div>
+
+		<a
+			class="header-logo"
+			href="https://schoolofcities.utoronto.ca/"
+			target="_blank"
+			rel="noopener noreferrer"
+		>
+			<img src={headerLogo} alt="University of Toronto School of Cities" />
+		</a>
 	</header>
 
-	<!-- ── Corridor Selector ────────────────────────────────────────────── -->
-	<section class="panel-section">
-		<h2 class="section-heading">Business Corridor</h2>
-		<p class="section-desc">
-			Choose from the list or click a corridor on the map.
-		</p>
-
-		<div class="select-wrapper">
-			<select
-				class="corridor-select"
-				value={selectedCorridorId ?? ""}
-				onchange={(e) => {
-					selectedCorridorId = e.currentTarget.value || null;
-				}}
-				aria-label="Select a corridor"
+	<!-- ── Tab buttons: top of the left column on desktop; on phones, between
+	     the header and the map. ───────────────────────────────────────── -->
+	<div
+		class="tab-bar"
+		role="tablist"
+		aria-label="Corridor profile"
+	>
+		{#each TABS as tab, i (tab.id)}
+			<button
+				type="button"
+				role="tab"
+				id={`tab-${tab.id}`}
+				class="tab-btn"
+				class:active={activeTab === tab.id}
+				aria-selected={activeTab === tab.id}
+				aria-controls="panel-tabpanel"
+				tabindex={activeTab === tab.id ? 0 : -1}
+				bind:this={tabButtons[i]}
+				onclick={() => selectTab(tab.id)}
+				onkeydown={(e) => onTabKeydown(e, i)}
 			>
-				<option value="">— Select a corridor —</option>
-				{#each corridors as corridor (corridor.id)}
-					<option value={corridor.id}>{corridor.name}</option>
-				{/each}
-				{#if corridors.length === 0}
-					<option value="" disabled>(Corridors not yet loaded)</option>
-				{/if}
-			</select>
-			<svg class="select-arrow" viewBox="0 0 10 6" aria-hidden="true">
-				<path d="M0 0l5 6 5-6z" />
-			</svg>
-		</div>
-	</section>
+				{tab.label}
+			</button>
+		{/each}
+	</div>
 
-	<div class="divider"></div>
+	<!-- ── Body: scrolling tab content, with the project description bar at
+	     the bottom. The open description covers both. ───────────────── -->
+	<div class="panel-body">
+		<div
+			class="tab-content"
+			id="panel-tabpanel"
+			role="tabpanel"
+			aria-labelledby={`tab-${activeTab}`}
+			tabindex="0"
+			bind:this={tabContent}
+		>
+			{#if activeTab === "activity"}
+				<!-- ── Activity layers + device estimate ─────────────── -->
+				<section class="panel-section visitors-section">
+					{#if selectedCorridor}
+						{#if ACTIVITY_GROUP}
+							<div class="profile-activity">
+								<div class="label-row heading-row">
+									<h2 class="section-heading caps-heading">Visits</h2>
+									<!-- Hover (or keyboard focus) shows the note. -->
+									<span class="info">
+										<button
+											type="button"
+											class="info-btn"
+											aria-label="About the visits map"
+											aria-describedby="visitors-tip"
+										>
+											<svg viewBox="0 0 16 16" aria-hidden="true">
+												<circle cx="8" cy="8" r="7" />
+												<path d="M8 7v4.5" />
+												<circle class="info-dot" cx="8" cy="4.6" r="0.9" />
+											</svg>
+										</button>
+										<span id="visitors-tip" class="info-tip" role="tooltip">
+											Share of the corridor's estimated visitors from each census block group. Choose from different time frames and periods to see how the corridor's visitors change over time.
+										</span>
+									</span>
+								</div>
+								<span class="layer-group-label">Time frame</span>
+								<div class="activity-grid">
+									{#each ACTIVITY_GROUP.items as item (item.id)}
+										<button
+											type="button"
+											class="activity-btn"
+											class:active={isOn(ACTIVITY_GROUP, item)}
+											onclick={() => setExclusive(ACTIVITY_GROUP.id, item.id)}
+										>
+											{item.label}
+										</button>
+									{/each}
+								</div>
 
-	<!-- ── Corridor Profile ─────────────────────────────────────────────── -->
-	<section class="panel-section">
-		{#if selectedCorridor}
-			<p class="cd-name">{selectedCorridor.name}</p>
-			<p class="cd-address">Business Improvement District &middot; Oakland, CA</p>
-			<p class="cd-body">
-				{selectedCorridor.description || "Corridor description coming soon."}
-			</p>
+								<div class="window-switch">
+									<div class="label-row">
+										<span class="layer-group-label">Time period</span>
+										<!-- Hover (or keyboard focus) shows the note. -->
+										<span class="info">
+											<button
+												type="button"
+												class="info-btn"
+												aria-label="About the time periods"
+												aria-describedby="time-period-tip"
+											>
+												<svg viewBox="0 0 16 16" aria-hidden="true">
+													<circle cx="8" cy="8" r="7" />
+													<path d="M8 7v4.5" />
+													<circle class="info-dot" cx="8" cy="4.6" r="0.9" />
+												</svg>
+											</button>
+											<span id="time-period-tip" class="info-tip" role="tooltip">
+												The 2019–22 and 2023–25 data come from different providers, so
+												they are shown separately; Jan–Jun 2023 is not included.
+												“{BOTH_WINDOW_LABEL}” shows the two periods averaged with equal weight.
+											</span>
+										</span>
+									</div>
+									<div class="activity-grid" role="group" aria-label="Time period for the map layer and charts">
+										{#each WINDOWS as w (w.id)}
+											<button
+												type="button"
+												class="activity-btn"
+												class:active={activityWindow === w.id}
+												onclick={() => (activityWindow = w.id)}
+											>
+												{w.label}
+											</button>
+										{/each}
+									</div>
+								</div>
 
-			<div class="stat-grid">
-				<div class="stat-card">
-					<span class="stat-label">Est. Devices / Month (2025)</span>
-					{#if deviceStat !== null}
-						<span class="stat-value">≈ {fmtInt(deviceStat)}</span>
+								{#if layerState.activity?.activeId}
+									{@const selectedActivityItem = ACTIVITY_GROUP.items.find(
+										(item) => item.id === layerState.activity.activeId,
+									)}
+									{#if selectedActivityItem}
+										{@render breaksLegend(selectedActivityItem, "%")}
+									{/if}
+								{/if}
+							</div>
+						{/if}
+
+						<p class="device-stat">
+							<span class="device-stat-label">Estimated Number of Devices Sampled / Month</span>
+							<span class="device-stat-value" class:placeholder={deviceStat === null}>
+								{deviceStat !== null ? `≈ ${fmtInt(deviceStat)}` : "—"}
+							</span>
+						</p>
 					{:else}
-						<span class="stat-value placeholder">—</span>
+						{@render noCorridor("activity profile")}
 					{/if}
-				</div>
-				<div class="stat-card">
-					<span class="stat-label">Catchment Radius</span>
-					<span class="stat-value placeholder">—</span>
-				</div>
-				<div class="stat-card">
-					<span class="stat-label">Equity Index</span>
-					<span class="stat-value placeholder">—</span>
-				</div>
-				<div class="stat-card">
-					<span class="stat-label">Transit Access</span>
-					<span class="stat-value placeholder">—</span>
-				</div>
-			</div>
+				</section>
 
-			{#if ACTIVITY_GROUP}
-				<div class="profile-activity">
-					<span class="layer-group-label">{ACTIVITY_GROUP.label}</span>
-					<div class="activity-grid">
-						{#each ACTIVITY_GROUP.items as item (item.id)}
-							<button
-								type="button"
-								class="activity-btn"
-								class:active={isOn(ACTIVITY_GROUP, item)}
-								onclick={() => setExclusive(ACTIVITY_GROUP.id, item.id)}
-							>
-								{item.label}
-							</button>
+				{#if selectedCorridor}
+					<div class="divider"></div>
+
+					<section class="panel-section">
+						<h2 class="section-heading caps-heading">Activity Summary</h2>
+						<ActivityProfile
+							selectedCorridorId={selectedCorridorId}
+							period={activePeriod}
+							windowId={activityWindow}
+							part={splitActivity ? "summary" : "all"}
+						/>
+					</section>
+				{/if}
+			{:else if activeTab === "business"}
+				<!-- ── Business composition ───────────────────────────── -->
+				<section class="panel-section">
+					{#if !selectedCorridor}
+						{@render noCorridor("business composition")}
+					{:else if businessDistributionsLoading}
+						<p class="empty-state">Loading business composition…</p>
+					{:else if businessDistributions.length === 0}
+						<p class="empty-state">No business data found for this corridor.</p>
+					{:else}
+						{#each businessDistributions as dataset (dataset.id)}
+							<!-- Each chart in its own block, so a full-width rule can
+							     separate it from the one above. -->
+							<div class="business-block">
+								<BusinessBarChart
+									title={dataset.label}
+									categories={dataset.categories}
+									groupBelow={GROUP_BELOW[dataset.id] ?? 0}
+									otherLabels={OTHER_LABELS[dataset.id] ?? []}
+									sortByValue={SORT_BY_VALUE.has(dataset.id)}
+								/>
+							</div>
 						{/each}
-					</div>
-
-					<div class="window-switch">
-						<span class="layer-group-label">Time period</span>
-						<div class="activity-grid" role="group" aria-label="Time period for the map layer and charts">
-							{#each WINDOWS as w (w.id)}
-								<button
-									type="button"
-									class="activity-btn"
-									class:active={activityWindow === w.id}
-									onclick={() => (activityWindow = w.id)}
-								>
-									{w.label}
-								</button>
+					{/if}
+				</section>
+			{:else if activeTab === "neighbourhood"}
+				<!-- ── Catchment area (neighbourhood) profile ─────────── -->
+				<section class="panel-section">
+					{#if !selectedCorridor}
+						{@render noCorridor("catchment area's demographic profile")}
+					{:else if !catchmentFeature}
+						<p class="empty-state">
+							No catchment area data found for this corridor.
+						</p>
+					{:else}
+						<div class="catchment-rows">
+							{#each DEMOGRAPHY_ITEMS as item (item.id)}
+								<CatchmentQuintile
+									label={item.label}
+									value={catchmentFeature.properties[item.key]}
+									breaks={catchmentQuintiles[item.key]}
+									format={(v) => formatDemographyValue(item, v)}
+								/>
 							{/each}
 						</div>
-						<p class="section-desc window-note">
-							{activeWindow.long}.
-							{#if activityWindow !== "both"}
-								The 2019–22 and 2023–25 data come from different providers, so they are shown
-								separately; Jan–Jun 2023 is left out.
-							{:else}
-								Averages the two periods with equal weight on the map; the charts show each period
-								side by side.
-							{/if}
-						</p>
-					</div>
 
-					{#if layerState.activity?.activeId}
-						{@const selectedActivityItem = ACTIVITY_GROUP.items.find(
-							(item) => item.id === layerState.activity.activeId,
-						)}
-						{#if selectedActivityItem}
-							{@render breaksLegend(selectedActivityItem, "%")}
-							<p class="section-desc legend-caption">
-								Share of the corridor's estimated visitors who live in each census
-								block group ({activeWindow.label}; quintiles of block groups with
-								any visitors). Gray areas had no estimated visitors. Estimates, not
-								counts of people.
-							</p>
-						{/if}
-					{/if}
-				</div>
-			{/if}
-		{:else}
-			<p class="empty-state">
-				Select a corridor above or click on the map to view its
-				activity and demographic profile.
-			</p>
-		{/if}
-	</section>
-
-	<div class="divider"></div>
-
-	<!-- ── Activity Profile ─────────────────────────────────────────────── -->
-	<section class="panel-section">
-		<h2 class="section-heading">Activity Profile</h2>
-
-		{#if selectedCorridor}
-			<ActivityProfile
-				selectedCorridorId={selectedCorridorId}
-				period={activePeriod}
-				windowId={activityWindow}
-			/>
-		{:else}
-			<p class="empty-state">
-				Select a corridor above or click on the map to view its activity
-				profile.
-			</p>
-		{/if}
-	</section>
-
-	<div class="divider"></div>
-
-	<!-- ── Business Profile ──────────────────────────────────────────────── -->
-	<section class="panel-section">
-
-		{#if selectedCorridor}
-
-
-			<p class="subsection-label">Business Composition</p>
-
-			{#if businessDistributionsLoading}
-				<p class="empty-state">Loading business composition…</p>
-			{:else}
-				{#each businessDistributions as dataset (dataset.id)}
-					<BusinessBarChart
-						title={dataset.label}
-						categories={dataset.categories}
-						groupBelow={GROUP_BELOW[dataset.id] ?? 0}
-						otherLabels={OTHER_LABELS[dataset.id] ?? []}
-						sortByValue={SORT_BY_VALUE.has(dataset.id)}
-					/>
-				{/each}
-			{/if}
-		{:else}
-			<p class="empty-state">
-				Select a corridor above or click on the map to view its
-				business profile.
-			</p>
-		{/if}
-	</section>
-
-	<div class="divider"></div>
-
-	<!-- ── Catchment Area Profile ────────────────────────────────────────── -->
-	<section class="panel-section">
-		<h2 class="section-heading">Catchment Area Profile</h2>
-
-		{#if !selectedCorridor}
-			<p class="empty-state">
-				Select a corridor above to view its catchment area's
-				demographic profile.
-			</p>
-		{:else if !catchmentFeature}
-			<p class="empty-state">
-				No catchment area data found for this corridor.
-			</p>
-		{:else}
-			<div class="catchment-legend">
-				<span
-					class="catchment-swatch"
-					style={`border-color: ${CATCHMENT_STYLE.outlineColor};`}
-				>
-					<span
-						class="catchment-swatch-fill"
-						style={`background: ${CATCHMENT_STYLE.fillColor}; opacity: ${CATCHMENT_STYLE.fillOpacity};`}
-					></span>
-				</span>
-				<span class="catchment-legend-label">Catchment area boundary</span>
-			</div>
-
-			<p class="section-desc quintile-caption">
-				The five dots after each value show which fifth of all
-				catchment areas it falls in, from lowest to highest.
-			</p>
-
-			<div class="catchment-rows">
-				{#each DEMOGRAPHY_ITEMS as item (item.id)}
-					<CatchmentQuintile
-						label={item.label}
-						value={catchmentFeature.properties[item.key]}
-						breaks={catchmentQuintiles[item.key]}
-						format={(v) => formatDemographyValue(item, v)}
-					/>
-				{/each}
-			</div>
-		{/if}
-	</section>
-
-	{#if PANEL_LAYER_GROUPS.length > 0}
-	<div class="divider"></div>
-	<!-- ── Layer Toggles ─────────────────────────────────────────────── -->
-	<section class="panel-section">
-		<h2 class="section-heading">Map Layers</h2>
-
-		{#each PANEL_LAYER_GROUPS as group (group.id)}
-			<div class="layer-group">
-				<span class="layer-group-label">{group.label}</span>
-
-				{#if group.ui === "dropdown"}
-					<div class="select-wrapper">
-						<select
-							class="corridor-select layer-select"
-							value={layerState[group.id]?.activeId ?? ""}
-							onchange={(e) =>
-								setExclusiveFromSelect(
-									group.id,
-									e.currentTarget.value,
-								)}
-							aria-label={`Select ${group.label} layer`}
-						>
-							<option value="">None</option>
-							{#each group.items as item (item.id)}
-								<option value={item.id}>{item.label}</option>
-							{/each}
-						</select>
-
-						<svg
-							class="select-arrow"
-							viewBox="0 0 10 6"
-							aria-hidden="true"
-						>
-							<path d="M0 0l5 6 5-6z" />
-						</svg>
-					</div>
-
-					{#if group.id === "demography" && layerState.demography?.activeId}
-						{@const selectedItem = group.items.find(
-							(item) =>
-								item.id === layerState.demography.activeId,
-						)}
-
-						{#if selectedItem}
-							{@render breaksLegend(selectedItem)}
-						{/if}
-					{/if}
-				{:else if group.ui === "radio-toggles"}
-					<div class="activity-grid">
-						{#each group.items as item (item.id)}
-							<button
-								type="button"
-								class="activity-btn"
-								class:active={isOn(group, item)}
-								onclick={() => setExclusive(group.id, item.id)}
-							>
-								{item.label}
-							</button>
-						{/each}
-					</div>
-				{:else}
-					{#each group.items as item (item.id)}
-						<label class="layer-toggle">
-							<span
-								class="toggle-track"
-								class:on={isOn(group, item)}
-							>
-								<input
-									type="checkbox"
-									checked={isOn(group, item)}
-									onchange={() =>
-										toggleNonExclusive(
-											group.id,
-											item.id,
-										)}
-									class="sr-only"
-								/>
-								<span class="toggle-thumb"></span>
+						<div class="catchment-legend catchment-notes">
+							<span class="catchment-swatch">
+								<span class="catchment-swatch-fill"></span>
 							</span>
-							<span class="layer-label">{item.label}</span>
-						</label>
-					{/each}
+							<span class="catchment-legend-label">Catchment area</span>
+						</div>
+
+						<p class="section-desc quintile-caption">
+							The five dots after each value show which fifth of
+							Oakland's census block groups it falls in, from lowest
+							to highest.
+						</p>
+					{/if}
+				</section>
+
+				<!-- Map Layers list: empty (and hidden) while every remaining
+				     layer lives on the map's own switches. -->
+				{#if PANEL_LAYER_GROUPS.length > 0}
+					<div class="divider"></div>
+					<section class="panel-section">
+						<h2 class="section-heading">Map Layers</h2>
+
+						{#each PANEL_LAYER_GROUPS as group (group.id)}
+							<div class="layer-group">
+								<span class="layer-group-label">{group.label}</span>
+
+								{#if group.ui === "dropdown"}
+									<div class="select-wrapper">
+										<select
+											class="corridor-select layer-select"
+											value={layerState[group.id]?.activeId ?? ""}
+											onchange={(e) =>
+												setExclusiveFromSelect(
+													group.id,
+													e.currentTarget.value,
+												)}
+											aria-label={`Select ${group.label} layer`}
+										>
+											<option value="">None</option>
+											{#each group.items as item (item.id)}
+												<option value={item.id}>{item.label}</option>
+											{/each}
+										</select>
+
+										<svg
+											class="select-arrow"
+											viewBox="0 0 10 6"
+											aria-hidden="true"
+										>
+											<path d="M0 0l5 6 5-6z" />
+										</svg>
+									</div>
+
+									{#if group.id === "demography" && layerState.demography?.activeId}
+										{@const selectedItem = group.items.find(
+											(item) =>
+												item.id === layerState.demography.activeId,
+										)}
+
+										{#if selectedItem}
+											{@render breaksLegend(selectedItem)}
+										{/if}
+									{/if}
+								{:else if group.ui === "radio-toggles"}
+									<div class="activity-grid">
+										{#each group.items as item (item.id)}
+											<button
+												type="button"
+												class="activity-btn"
+												class:active={isOn(group, item)}
+												onclick={() => setExclusive(group.id, item.id)}
+											>
+												{item.label}
+											</button>
+										{/each}
+									</div>
+								{:else}
+									{#each group.items as item (item.id)}
+										<label class="layer-toggle">
+											<span
+												class="toggle-track"
+												class:on={isOn(group, item)}
+											>
+												<input
+													type="checkbox"
+													checked={isOn(group, item)}
+													onchange={() =>
+														toggleNonExclusive(
+															group.id,
+															item.id,
+														)}
+													class="sr-only"
+												/>
+												<span class="toggle-thumb"></span>
+											</span>
+											<span class="layer-label">{item.label}</span>
+										</label>
+									{/each}
+								{/if}
+							</div>
+						{/each}
+					</section>
 				{/if}
+			{/if}
+		</div>
+
+		<!-- ── Project description bar (closed state). Sits inside the body,
+		     so the open description covers it along with the tabs. ──── -->
+		<button
+			type="button"
+			class="description-bar"
+			aria-expanded={descriptionOpen}
+			aria-controls="project-description"
+			bind:this={descriptionBar}
+			onclick={openDescription}
+		>
+			<span>Project Description</span>
+			<svg class="description-icon" viewBox="0 0 10 6" aria-hidden="true">
+				<path d="M0 6l5-6 5 6z" />
+			</svg>
+		</button>
+
+		<!-- ── Project description (open): covers the content and bar ──── -->
+		<div
+			id="project-description"
+			class="description-overlay"
+			class:open={descriptionOpen}
+			role="region"
+			aria-labelledby="project-description-title"
+			inert={!descriptionOpen}
+		>
+			<div class="description-header">
+				<h2 id="project-description-title" class="description-title">
+					Project Description
+				</h2>
+				<button
+					type="button"
+					class="description-close"
+					aria-label="Close project description"
+					bind:this={descriptionClose}
+					onclick={closeDescription}
+				>
+					<svg viewBox="0 0 10 10" aria-hidden="true">
+						<path d="M1 1l8 8M9 1l-8 8" />
+					</svg>
+				</button>
 			</div>
-		{/each}
-	</section>
-	{/if}
+
+			<div class="description-body">
+				<p class="description-text">
+					Project description coming soon. This map brings together
+					visitor activity, business composition and catchment-area
+					demographics for each of Oakland's business corridors.
+				</p>
+				<p class="description-authors">Author One, Author Two &middot; 2026</p>
+
+				<h3 class="description-subheading">Methodology</h3>
+				<h4 class="description-minorheading">Visitor activity data</h4>
+				<ul class="description-list">
+					<li>
+						Estimates come from <strong>anonymised mobile-device location data</strong>. They describe patterns
+						of visits by devices with a known Bay Area home, not counts of people.
+					</li>
+					<li>
+						The data come from <strong>two different providers</strong>: 2019–22 and mid-2023–25. They do not
+						overlap and record visits differently, so <strong>levels cannot be joined across the break</strong>.
+						Charts draw each period separately.
+					</li>
+					<li>
+						Jan–Jun 2023 is <strong>left out</strong> because its sample is far too small to be reliable.
+					</li>
+					<li>
+						Across the break, only <strong>relative</strong> measures are compared: a corridor's share of all
+						{nCorridors} corridors' activity (with a grey uncertainty band) and how corridors rank against each other.
+						Repeat visits, weekday/weekend and daytime/evening splits, and district origin are compared within a
+						period only.
+					</li>
+					<li>Home areas are census block groups; values are shown as shares, never raw counts.</li>
+				</ul>
+
+				<!-- On phones the logo lives here, at the end of the project
+				     description, instead of in a footer bar. Hidden on desktop,
+				     where it sits in the header. -->
+				<a
+					class="description-logo"
+					href="https://schoolofcities.utoronto.ca/"
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					<img src={headerLogo} alt="University of Toronto School of Cities" />
+				</a>
+			</div>
+		</div>
+	</div>
+
 </aside>
 
 <style>
 	/*
-		Brand palette — main: rgb(44,104,61), accent (buttons): rgb(234,197,85),
-		text: rgb(30,60,80). Main green anchors headings/headers/selection
-		state; gold accent is reserved for active/selected buttons and toggles;
-		the text color is the default body copy color throughout the panel.
+		Minimal, mostly greyscale look (after the wireframe): dark grey type,
+		thin grey rules, white surfaces. Selection is shown with a darker
+		outline and bold text rather than colour fills. Brand green is kept
+		for small accents only (focus rings, catchment legend), and gold for
+		switches, matching the switches on the map.
 	*/
 	.panel {
+		--ink: #333333; /* titles, active states */
+		--text: #444444; /* body copy */
+		--muted: #777777; /* captions, labels */
+		--line: #d4d4d4; /* outlines and rules within a section */
+		--rule: #000000; /* lines between sections */
+		--wash: #f5f5f5; /* hover */
 		--oak-green: rgb(44, 104, 61);
-		--oak-green-dark: #1e4a2a;
-		--oak-green-tint: #eaf1ec;
+		--oak-green-dark: #1e4a2a; /* table values (business + catchment) */
+		--oak-green-tint: #eaf1ec; /* table row rules */
 		--oak-gold: rgb(234, 197, 85);
-		--oak-gold-dark: #9c7c1f;
-		--oak-text: rgb(30, 60, 80);
 
-		display: flex;
-		flex-direction: column;
-		width: 100%;
-		height: 100%;
-		background: #ffffff;
-		color: var(--oak-text);
-		font-family: "Public Sans", sans-serif;
+		/* The panel box steps aside: its header and body are placed
+		   straight into the page's grid by +page.svelte's layout (header
+		   across the top, body in the left column). Colours and type are
+		   still inherited from here. */
+		display: contents;
+		color: var(--text);
+		/* Open Sans only; everything inside inherits it. "OpenSans" covers
+		   the name the map's popup style already uses. */
+		font-family: "Open Sans", OpenSans, sans-serif;
 		font-size: 0.8rem;
-		overflow-y: auto;
-		overflow-x: hidden;
-		scrollbar-width: thin;
-		scrollbar-color: var(--brandGray) transparent;
 	}
 
 	/* ── Header ─────────────────────────────────────────────────────────── */
 
+	/* One row across the whole page: title block on the left, logo on
+	   the right. */
 	.panel-header {
-		flex-shrink: 0;
-		padding: 16px 16px 14px;
-		background: var(--oak-green-dark);
-		color: #fff;
-		border-bottom: 3px solid var(--oak-gold);
+		grid-column: 1 / -1;
+		grid-row: 1;
+		position: relative;
+		z-index: 11;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 24px;
+		padding: 10px 16px;
+		background: #fff;
+		border-bottom: 1px solid var(--rule);
 	}
 
-	.header-org {
-		display: block;
-		font-family: "Public Sans", sans-serif;
-		font-weight: 600;
-		font-size: 0.65rem;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-		color: var(--oak-gold);
-		margin-bottom: 6px;
+	.header-ident {
+		min-width: 0;
 	}
 
 	.header-title {
-		font-family: "Public Sans", sans-serif;
 		font-weight: 700;
-		font-size: 1.05rem;
-		line-height: 1.25;
-		margin: 0 0 10px;
-		color: #fff;
+		font-size: 1.3rem;
+		line-height: 1.2;
+		color: var(--ink);
+		margin: 0;
 	}
 
-	.header-authors {
-		font-size: 0.7rem;
-		color: rgba(255, 255, 255, 0.65);
+	/* "Corridor:" followed by the dropdown, at subtitle size. */
+	.header-subtitle {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		min-width: 0;
+		font-weight: 600;
+		font-size: 1rem;
+		color: var(--muted);
+		margin: 8px 0 0;
+	}
+
+	.corridor-label {
+		flex-shrink: 0;
+	}
+
+	.header-logo {
+		display: block;
+		flex-shrink: 0;
+	}
+
+	.header-logo img {
+		display: block;
+		height: 48px;
+		width: auto;
+		max-width: 100%;
+	}
+
+	/* ── Corridor picker (title-style dropdown) ─────────────────────────── */
+
+	/* Sits in the left column, so its width never moves the centred tab
+	   buttons. Names too long for the column are cut with "…". */
+	.corridor-picker {
+		position: relative;
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		min-width: 0;
+		border-radius: 4px;
+	}
+
+	/* Kept below the project title's size (1.3rem; 1.05rem on mobile). */
+	/* Subtitle size, darker than the "Corridor:" label. */
+	.corridor-title {
+		font-weight: 600;
+		font-size: 1rem;
+		line-height: 1.3;
+		color: var(--ink);
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.corridor-picker.empty .corridor-title {
+		font-weight: 400;
+		color: var(--muted);
+	}
+
+	.corridor-chevron {
+		flex-shrink: 0;
+		width: 10px;
+		height: 6px;
+		fill: var(--ink);
+		transform: translateY(-1px);
+	}
+
+	/* Invisible but covers the title, so a click anywhere on it opens the
+	   native picker (and keyboard / screen readers get a real <select>). */
+	.corridor-picker-select {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		opacity: 0;
+		cursor: pointer;
+		font-size: 1rem; /* stops iOS zooming in on focus */
+		appearance: none;
+		-webkit-appearance: none;
+	}
+
+	/* Light underline on hover only; nothing extra when focused. */
+	.corridor-picker:hover .corridor-title {
+		text-decoration: underline;
+		text-decoration-color: var(--line);
+		text-underline-offset: 4px;
+	}
+
+	.corridor-picker-select:focus {
+		outline: none;
+	}
+
+	/* ── Body: scrolling content (+ description overlay) ────────────────── */
+
+	/* Left column under the tab buttons, beside the map. */
+	.panel-body {
+		grid-column: 1;
+		grid-row: 3;
+		position: relative;
+		z-index: 10;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		background: #fff;
+		border-right: 1px solid var(--rule);
+		overflow: hidden;
+	}
+
+	/* Tab buttons: a fixed white strip at the top of the left column, with
+	   a rule underneath; the content scrolls below it. */
+	.tab-bar {
+		grid-column: 1;
+		grid-row: 2;
+		position: relative;
+		z-index: 10;
+		display: flex;
+		gap: 6px;
+		padding: 10px 16px;
+		background: #fff;
+		border-bottom: 1px solid var(--rule);
+		border-right: 1px solid var(--rule);
+	}
+
+	.tab-btn {
+		flex: 1 1 auto;
+		border: 1px solid var(--line);
+		background: #fff;
+		color: var(--text);
+		padding: 7px 8px;
+		font-family: inherit;
+		font-size: 0.75rem;
+		line-height: 1.2;
+		border-radius: 999px;
+		cursor: pointer;
+		transition: border-color 0.15s;
+	}
+
+	.tab-btn:hover:not(.active) {
+		border-color: var(--muted);
+	}
+
+	.tab-btn.active {
+		border-color: var(--ink);
+		color: var(--ink);
+		font-weight: 700;
+	}
+
+	.tab-btn:focus-visible,
+	.description-bar:focus-visible,
+	.activity-btn:focus-visible {
+		outline: 2px solid var(--oak-green);
+		outline-offset: 2px;
+	}
+
+	.tab-content {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		overflow-x: hidden;
+		scrollbar-width: thin;
+		scrollbar-color: var(--line) transparent;
+	}
+
+	.tab-content:focus-visible {
+		outline: 2px solid var(--oak-green);
+		outline-offset: -2px;
+	}
+
+	/* ── Project description ────────────────────────────────────────────── */
+
+	.description-overlay {
+		position: absolute;
+		inset: 0;
+		z-index: 5;
+		display: flex;
+		flex-direction: column;
+		background: #fff;
+		/* Opens and closes instantly, with no animation. */
+		visibility: hidden;
+	}
+
+	.description-overlay.open {
+		visibility: visible;
+	}
+
+	/* The bar and the open description's header share one look, so opening
+	   reads as the bar sliding up to the top of the panel. */
+	.description-bar,
+	.description-header {
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 10px 16px;
+		background: #fff;
+		color: var(--ink);
+		font-family: inherit;
+		font-size: 0.8rem;
+		font-weight: 400;
+	}
+
+	.description-bar {
+		width: 100%;
+		border: none;
+		border-top: 1px solid var(--rule);
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.description-bar:hover {
+		background: var(--wash);
+	}
+
+	/* The "Project Description" label, on the bar and on the open
+	   description's header: same size and weight as the section headings
+	   (e.g. "Visitors"). */
+	.description-bar,
+	.description-title {
+		font-size: 0.9rem;
+		font-weight: 700;
+	}
+
+	.description-title {
 		margin: 0;
-		line-height: 1.4;
+		font-family: inherit;
+		line-height: inherit;
+	}
+
+	.description-icon {
+		display: block;
+		width: 10px;
+		height: 6px;
+		fill: var(--ink);
+	}
+
+	.description-close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		margin: -4px -6px -4px 0;
+		padding: 0;
+		border: none;
+		border-radius: 50%;
+		background: transparent;
+		cursor: pointer;
+	}
+
+	.description-close:hover {
+		background: var(--wash);
+	}
+
+	.description-close:focus-visible {
+		outline: 2px solid var(--oak-green);
+		outline-offset: 1px;
+	}
+
+	.description-close svg {
+		width: 11px;
+		height: 11px;
+		fill: none;
+		stroke: var(--ink);
+		stroke-width: 1.4;
+		stroke-linecap: round;
+	}
+
+	.description-body {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		padding: 4px 16px 16px;
+		scrollbar-width: thin;
+		scrollbar-color: var(--line) transparent;
+	}
+
+	.description-text {
+		font-size: 0.8rem;
+		line-height: 1.6;
+		margin: 0 0 12px;
+	}
+
+	.description-authors {
+		font-size: 0.72rem;
+		color: var(--muted);
+		margin: 0;
+	}
+
+	.description-subheading {
+		margin: 20px 0 8px;
+		font-size: 0.8rem;
+		font-weight: 700;
+		color: var(--ink);
+	}
+
+	.description-minorheading {
+		margin: 0 0 6px;
+		font-size: 0.8rem;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	/* Plain bullet list, same type as the description text. */
+	.description-list {
+		margin: 0;
+		padding-left: 18px;
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+		font-size: 0.75rem;
+		line-height: 1.5;
+		color: var(--text);
+	}
+
+	/* The global stylesheet gives every <li> its own size (17px), line
+	   height and padding; take this list's from the list instead. */
+	.description-list li {
+		font-size: inherit;
+		line-height: inherit;
+		color: inherit;
+		padding: 0;
+	}
+
+	.description-logo {
+		display: none;
+	}
+
+	.description-list strong {
+		color: var(--ink);
+	}
+
+	/* Stacked mobile layout: title and dropdown on top, then the tabs, the
+	   map and the content (the logo moves into the project description). The header steps aside too (display:
+	   contents), so its pieces become items of the page's column and are
+	   ordered around the map (order 2, set in +page.svelte). */
+	@media (max-width: 768px) {
+		.panel-header {
+			display: contents;
+		}
+		/* No rule under the header: it runs straight into the tab strip. */
+		.header-ident {
+			order: 0;
+			padding: 10px 12px 0;
+			background: #fff;
+		}
+		.header-title {
+			font-size: 1.05rem;
+		}
+		/* Between the header and the map. */
+		.tab-bar {
+			order: 1;
+			padding: 8px 12px;
+			border-right: none;
+		}
+		/* Below the map, so it gets a rule along its top too. */
+		.panel-body {
+			order: 3;
+			flex: 1;
+			border-right: none;
+			border-top: 1px solid var(--rule);
+		}
+		/* No logo bar on phones: the logo sits at the end of the project
+		   description instead. */
+		.header-logo {
+			display: none;
+		}
+		.description-logo {
+			display: block;
+			width: fit-content;
+			margin-top: 24px;
+		}
+		.description-logo img {
+			display: block;
+			height: 48px;
+			width: auto;
+			max-width: 100%;
+		}
+		.description-bar,
+		.description-header {
+			padding: 8px 12px;
+		}
 	}
 
 	/* ── Sections ───────────────────────────────────────────────────────── */
 
+	/* Runs the column's full width. */
 	.divider {
 		height: 1px;
-		background: var(--brandGray);
+		margin: 0;
+		background: var(--rule);
 		flex-shrink: 0;
 	}
 
 	.panel-section {
-		padding: 14px 16px;
+		padding: 16px;
 		flex-shrink: 0;
 	}
 
-	/* Let the last section expand to fill remaining height */
-	.panel-section--grow {
-		flex: 1;
+	/* The first section in each tab starts a little below the tab bar's
+	   rule. */
+	.tab-content > .panel-section:first-child {
+		padding-top: 14px;
 	}
 
 	.section-heading {
+		font-weight: 700;
+		font-size: 0.9rem;
+		color: var(--ink);
+		margin: 0 0 10px;
+	}
+
+	/* Same look as the Activity Profile's chart headings ("MONTHLY
+	   ACTIVITY" etc.), for the Activity tab's own headings. */
+	.section-heading.caps-heading {
 		font-family: "Public Sans", sans-serif;
 		font-weight: 700;
 		font-size: 0.68rem;
 		text-transform: uppercase;
-		letter-spacing: 0.07em;
+		letter-spacing: 0.06em;
 		color: var(--oak-green-dark);
-		margin: 0 0 8px;
 	}
 
 	.section-desc {
-		font-size: 0.73rem;
-		color: var(--brandGray60);
+		font-size: 0.72rem;
+		color: var(--muted);
 		margin: 0 0 10px;
-		line-height: 1.45;
+		line-height: 1.5;
 	}
 
 	.empty-state {
-		font-size: 0.73rem;
-		color: var(--brandGray60);
+		font-size: 0.75rem;
+		color: var(--muted);
 		line-height: 1.5;
-		font-style: italic;
 		margin: 0;
 	}
 
-	/* ── Corridor Select ────────────────────────────────────────────────── */
+	/* ── Business composition ───────────────────────────────────────────── */
+
+	/* A full-width rule between charts, matching the Activity charts: the
+	   block reaches out over the section's 16px side padding and pads
+	   itself back in, with 12px above and below the rule. */
+	.business-block + .business-block {
+		margin: 12px -16px 0;
+		padding: 12px 16px 0;
+		border-top: 1px solid var(--rule);
+	}
+
+	/* ── Dropdowns in the Map Layers list ───────────────────────────────── */
 
 	.select-wrapper {
 		position: relative;
 	}
 
-	.layer-select {
-		font-size: 0.75rem;
-	}
-
 	.corridor-select {
 		width: 100%;
 		padding: 7px 28px 7px 10px;
-		font-family: "Public Sans", sans-serif;
-		font-size: 0.78rem;
-		border: 1px solid var(--brandGray);
-		border-radius: 4px;
+		font-family: inherit;
+		font-size: 0.75rem;
+		border: 1px solid var(--line);
+		border-radius: 6px;
 		background: #fff;
-		color: var(--oak-text);
+		color: var(--text);
 		appearance: none;
 		-webkit-appearance: none;
 		cursor: pointer;
-		outline: none;
-		transition:
-			border-color 0.15s,
-			box-shadow 0.15s;
 		box-sizing: border-box;
 	}
 
-	.corridor-select:focus {
-		border-color: var(--oak-green);
-		box-shadow: 0 0 0 2px rgba(44, 104, 61, 0.18);
+	.corridor-select:focus-visible {
+		outline: 2px solid var(--oak-green);
+		outline-offset: 1px;
 	}
 
 	.select-arrow {
@@ -731,14 +1344,14 @@
 		transform: translateY(-50%);
 		width: 10px;
 		height: 6px;
-		fill: var(--oak-green-dark);
+		fill: var(--ink);
 		pointer-events: none;
 	}
 
-	/* ── Layer Toggles ──────────────────────────────────────────────────── */
+	/* ── Layer toggles ──────────────────────────────────────────────────── */
 
 	.layer-group {
-		margin-bottom: 10px;
+		margin-bottom: 12px;
 	}
 
 	.layer-group:last-child {
@@ -747,11 +1360,10 @@
 
 	.layer-group-label {
 		display: block;
-		font-size: 0.65rem;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		color: var(--brandGray60);
-		margin-bottom: 5px;
+		font-size: 0.72rem;
+		font-weight: 600;
+		color: var(--muted);
+		margin-bottom: 6px;
 	}
 
 	.layer-toggle {
@@ -773,7 +1385,6 @@
 		white-space: nowrap;
 	}
 
-	/* Toggle pill */
 	.toggle-track {
 		position: relative;
 		display: inline-flex;
@@ -781,7 +1392,7 @@
 		width: 30px;
 		height: 16px;
 		border-radius: 8px;
-		background: var(--brandGray);
+		background: var(--line);
 		flex-shrink: 0;
 		transition: background 0.2s;
 		cursor: pointer;
@@ -799,7 +1410,6 @@
 		border-radius: 50%;
 		background: #fff;
 		transition: left 0.2s;
-		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 	}
 
 	.toggle-track.on .toggle-thumb {
@@ -808,9 +1418,11 @@
 
 	.layer-label {
 		font-size: 0.77rem;
-		color: var(--oak-text);
+		color: var(--text);
 		line-height: 1.3;
 	}
+
+	/* ── Activity layer and time-period buttons ─────────────────────────── */
 
 	.activity-grid {
 		display: flex;
@@ -819,22 +1431,26 @@
 	}
 
 	.activity-btn {
-		border: 1px solid var(--brandGray);
+		border: 1px solid var(--line);
 		background: #fff;
-		color: var(--brandGray70);
-		padding: 5px 8px;
-		font-size: 0.7rem;
-		font-family: "Public Sans", sans-serif;
+		color: var(--text);
+		padding: 5px 10px;
+		font-size: 0.72rem;
+		font-family: inherit;
 		border-radius: 999px;
 		line-height: 1.2;
 		cursor: pointer;
-		transition: all 0.15s ease;
+		transition: border-color 0.15s;
+	}
+
+	.activity-btn:hover:not(.active) {
+		border-color: var(--muted);
 	}
 
 	.activity-btn.active {
-		background: var(--oak-gold);
-		border-color: var(--oak-gold);
-		color: var(--oak-green-dark);
+		border-color: var(--ink);
+		color: var(--ink);
+		font-weight: 700;
 	}
 
 	.activity-btn:disabled {
@@ -843,86 +1459,159 @@
 	}
 
 	.profile-activity {
-		margin-top: 14px;
+		margin-top: 0;
 	}
 
-	.legend-caption {
-		margin: 4px 0 0;
+	/* A section heading with an (i) beside it: the heading's own bottom
+	   margin moves to the row. */
+	.label-row.heading-row {
+		margin-bottom: 10px;
+	}
+
+	.heading-row .section-heading {
+		margin-bottom: 0;
 	}
 
 	.window-switch {
-		margin-top: 12px;
+		margin-top: 14px;
 	}
 
-	.window-note {
-		margin: 5px 0 0;
-		font-size: 0.68rem;
+	/* Extra room between the Time period buttons and the legend. */
+	.profile-activity .legend {
+		margin-top: 20px;
 	}
 
-
-	/* ── Corridor Description ──────────────────────────────────────────── */
-
-	.cd-name {
-		font-family: "Public Sans", sans-serif;
-		font-weight: 700;
-		font-size: 0.92rem;
-		color: var(--oak-green-dark);
-		margin: 0 0 4px;
-		line-height: 1.25;
-	}
-
-	.cd-address {
-		font-size: 0.72rem;
-		color: var(--brandGray60);
-		margin: 0 0 10px;
-		line-height: 1.4;
-	}
-
-	.cd-body {
-		font-size: 0.75rem;
-		color: var(--oak-text);
-		line-height: 1.55;
-		margin: 0;
-		opacity: 0.75;
-	}
-
-	/* ── Corridor Profile ──────────────────────────────────────────────── */
-
-	.stat-grid {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 8px;
-	}
-
-	.stat-card {
-		background: var(--oak-green-tint);
-		border-radius: 4px;
-		padding: 10px;
+	/* Label with an (i) button beside it; the note shows on hover or focus. */
+	.label-row {
 		display: flex;
-		flex-direction: column;
-		gap: 4px;
+		align-items: center;
+		gap: 5px;
+		margin-bottom: 6px;
 	}
 
-	.stat-label {
-		font-size: 0.65rem;
-		color: var(--brandGray60);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		line-height: 1.3;
+	.label-row .layer-group-label {
+		margin-bottom: 0;
 	}
 
-	.stat-value {
-		font-family: "Public Sans", sans-serif;
+	/* The note is positioned against the whole label row (not the icon)
+	   and spans exactly its width, so it can never stick out past the
+	   panel and cause sideways scrolling. */
+	.label-row {
+		position: relative;
+	}
+
+	.info {
+		display: inline-flex;
+	}
+
+	.info-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		height: 16px;
+		padding: 0;
+		border: none;
+		border-radius: 50%;
+		background: transparent;
+		cursor: pointer;
+	}
+
+	.info-btn svg {
+		width: 13px;
+		height: 13px;
+		fill: none;
+		stroke: var(--muted);
+		stroke-width: 1.3;
+		stroke-linecap: round;
+	}
+
+	.info-btn .info-dot {
+		fill: var(--muted);
+		stroke: none;
+	}
+
+	.info-btn:hover svg,
+	.info-btn:focus-visible svg {
+		stroke: var(--ink);
+	}
+
+	.info-btn:hover .info-dot,
+	.info-btn:focus-visible .info-dot {
+		fill: var(--ink);
+	}
+
+	.info-btn:focus-visible {
+		outline: 2px solid var(--oak-green);
+		outline-offset: 1px;
+	}
+
+	.info-tip {
+		position: absolute;
+		top: calc(100% + 6px);
+		left: 0;
+		right: 0;
+		z-index: 3;
+		box-sizing: border-box;
+		padding: 8px 10px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: #fff;
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+		color: var(--text);
+		font-size: 0.7rem;
+		font-weight: 400;
+		line-height: 1.45;
+		opacity: 0;
+		visibility: hidden;
+		pointer-events: none;
+		transition:
+			opacity 0.12s,
+			visibility 0s linear 0.12s;
+	}
+
+	/* Shows only while hovered (or reached with the keyboard, which
+	   doesn't trigger on mouse clicks), so clicking doesn't pin it open. */
+	.info:hover .info-tip,
+	.info-btn:focus-visible + .info-tip {
+		opacity: 1;
+		visibility: visible;
+		transition: opacity 0.12s;
+	}
+
+	/* ── Device estimate ────────────────────────────────────────────────── */
+
+	/* Single headline figure at the foot of the section, under the
+	   legend: label left, value right, on one line. */
+	.device-stat {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+		margin: 10px 0 0;
+	}
+
+	/* Less room under the device line, before the divider. */
+	.panel-section.visitors-section {
+		padding-bottom: 6px;
+	}
+
+	.device-stat-label {
+		font-size: 0.72rem;
+		color: var(--muted);
+	}
+
+	.device-stat-value {
 		font-weight: 700;
-		font-size: 1rem;
-		color: var(--oak-green-dark);
+		font-size: 0.72rem;
+		color: var(--ink);
 	}
 
-	.stat-value.placeholder {
-		color: var(--brandGray);
+	.device-stat-value.placeholder {
+		color: var(--line);
 	}
 
-	/* ── Catchment Area Profile ──────────────────────────────────────────── */
+	/* ── Catchment area profile ─────────────────────────────────────────── */
 
 	.catchment-legend {
 		display: flex;
@@ -931,40 +1620,39 @@
 		margin-bottom: 10px;
 	}
 
+	/* Legend and dot note sit below the catchment table. */
+	.catchment-notes {
+		margin-top: 24px;
+		margin-bottom: 6px;
+	}
+
 	.catchment-swatch {
 		position: relative;
 		display: inline-block;
 		flex-shrink: 0;
 		width: 20px;
 		height: 14px;
-		border: 2px dotted; /* color set inline via CATCHMENT_STYLE */
 		border-radius: 2px;
 		overflow: hidden;
 		background: #fff;
 	}
 
+	/* Same light green and opacity as the map's catchment-fill layer
+	   (EastBayMap.svelte); no outline, matching the map. */
 	.catchment-swatch-fill {
 		position: absolute;
 		inset: 0;
+		background: #7fbf8e;
+		opacity: 0.25;
 	}
 
 	.catchment-legend-label {
 		font-size: 0.72rem;
-		color: var(--brandGray60);
-	}
-
-	.subsection-label {
-		font-family: "Public Sans", sans-serif;
-		margin: 0.75rem 0 0.35rem;
-		font-size: 0.72rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.02em;
-		color: var(--oak-green);
+		color: var(--muted);
 	}
 
 	.quintile-caption {
-		margin: 0 0 4px;
+		margin: 0;
 	}
 
 	.legend {
@@ -974,7 +1662,7 @@
 
 	.legend-label {
 		font-size: 0.6rem;
-		fill: var(--brandGray60);
-		font-family: "Public Sans", sans-serif;
+		fill: var(--muted);
+		font-family: inherit;
 	}
 </style>

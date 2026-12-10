@@ -154,7 +154,6 @@
 	}
 
 	.quintile-value {
-		font-family: "Public Sans", sans-serif;
 		font-weight: 700;
 		color: var(--oak-green-dark, #1e4a2a);
 		white-space: nowrap;

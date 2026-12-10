@@ -3,27 +3,155 @@
     "id": "background",
     "type": "background",
     "paint": {
-      "background-color": {
-        "stops": [
-          [
-            1,
-            "rgba(255, 255, 255, 1)"
-          ],
-          [
-            11,
-            "rgba(250, 250, 250, 1)"
-          ]
-        ],
-        "base": 1.5
-      }
+      "background-color": "rgba(255, 255, 255, 1)"
     }
+  },
+  {
+    "id": "landuse_residential",
+    "type": "fill",
+    "source": "openmaptiles",
+    "source-layer": "landuse",
+    "minzoom": 0,
+    "maxzoom": 24,
+    "filter": [
+      "all",
+      [
+        "==",
+        "$type",
+        "Polygon"
+      ],
+      [
+        "==",
+        "class",
+        "residential"
+      ]
+    ],
+    "layout": {
+      "visibility": "none"
+    },
+    "paint": {
+      "fill-color": "rgba(255, 255, 255, 1)"
+    }
+  },
+  {
+    "id": "landuse_commercial",
+    "type": "fill",
+    "source": "openmaptiles",
+    "source-layer": "landuse",
+    "filter": [
+      "all",
+      [
+        "==",
+        "$type",
+        "Polygon"
+      ],
+      [
+        "in",
+        "class",
+        "commercial",
+        "retail",
+        "industrial",
+        "railway"
+      ]
+    ],
+    "layout": {
+      "visibility": "none"
+    },
+    "paint": {
+      "fill-color": "rgba(255, 255, 255, 1)"
+    }
+  },
+  {
+    "id": "landuse_institutional",
+    "type": "fill",
+    "source": "openmaptiles",
+    "source-layer": "landuse",
+    "filter": [
+      "all",
+      [
+        "==",
+        "$type",
+        "Polygon"
+      ],
+      [
+        "in",
+        "class",
+        "school",
+        "university",
+        "college",
+        "hospital",
+        "cemetery",
+        "stadium",
+        "pitch",
+        "playground"
+      ]
+    ],
+    "layout": {
+      "visibility": "none"
+    },
+    "paint": {
+      "fill-color": "rgba(255, 255, 255, 1)"
+    }
+  },
+  {
+    "id": "landcover_sand",
+    "type": "fill",
+    "source": "openmaptiles",
+    "source-layer": "landcover",
+    "filter": [
+      "all",
+      [
+        "==",
+        "$type",
+        "Polygon"
+      ],
+      [
+        "==",
+        "class",
+        "sand"
+      ]
+    ],
+    "layout": {
+      "visibility": "none"
+    },
+    "paint": {
+      "fill-color": "rgba(255, 255, 255, 1)"
+    }
+  },
+  {
+    "id": "landcover_grass",
+    "type": "fill",
+    "source": "openmaptiles",
+    "source-layer": "landcover",
+    "filter": [
+      "all",
+      [
+        "==",
+        "$type",
+        "Polygon"
+      ],
+      [
+        "in",
+        "class",
+        "grass",
+        "farmland",
+        "wetland"
+      ]
+    ],
+    "layout": {
+      "visibility": "visible"
+    },
+    "paint": {
+      "fill-color": "rgba(248, 248, 248, 1)"
+    },
+    "minzoom": 12
   },
   {
     "id": "park",
     "type": "fill",
     "source": "openmaptiles",
     "source-layer": "park",
-    "minzoom": 10,
+    "minzoom": 12,
     "maxzoom": 24,
     "filter": [
       "==",
@@ -31,10 +159,37 @@
       "Polygon"
     ],
     "layout": {
-      "visibility": "none"
+      "visibility": "visible"
     },
     "paint": {
-      "fill-color": "rgba(226, 226, 226, 0)"
+      "fill-color": "rgba(242, 242, 242, 1)"
+    }
+  },
+  {
+    "id": "landcover_wood",
+    "type": "fill",
+    "source": "openmaptiles",
+    "source-layer": "landcover",
+    "minzoom": 12,
+    "maxzoom": 24,
+    "filter": [
+      "all",
+      [
+        "==",
+        "$type",
+        "Polygon"
+      ],
+      [
+        "==",
+        "class",
+        "wood"
+      ]
+    ],
+    "layout": {
+      "visibility": "visible"
+    },
+    "paint": {
+      "fill-color": "rgba(245, 245, 245, 1)"
     }
   },
   {
@@ -61,8 +216,8 @@
     },
     "paint": {
       "fill-antialias": true,
-      "fill-color": "rgba(220,220,220, 1)",
-      "fill-outline-color": "rgba(177, 177, 177, 1)"
+      "fill-color": "rgba(232, 241, 248, 1)",
+      "fill-outline-color": "rgba(206, 222, 234, 1)"
     }
   },
   {
@@ -71,19 +226,48 @@
     "source": "openmaptiles",
     "source-layer": "water",
     "minzoom": 0,
-    "maxzoom": 10,
     "filter": [
-      "==",
-      "$type",
-      "Polygon"
+      "all",
+      [
+        "==",
+        "$type",
+        "Polygon"
+      ],
+      [
+        "!=",
+        "brunnel",
+        "tunnel"
+      ]
     ],
     "layout": {
-      "visibility": "visible"
+      "visibility": "visible",
+      "line-join": "round",
+      "line-cap": "round"
     },
     "paint": {
-      "line-color": "#b3b3b3",
-      "line-width": 1,
-      "line-opacity": 0
+      "line-color": "#4d4d4d",
+      "line-opacity": 0,
+      "line-width": {
+        "base": 1.4,
+        "stops": [
+          [
+            8,
+            0.5
+          ],
+          [
+            11,
+            0.8
+          ],
+          [
+            14,
+            1.2
+          ],
+          [
+            16,
+            1.5
+          ]
+        ]
+      }
     }
   },
   {
@@ -109,7 +293,7 @@
       "visibility": "visible"
     },
     "paint": {
-      "fill-color": "hsl(0, 0%, 98%)",
+      "fill-color": "rgba(255, 255, 255, 1)",
       "fill-opacity": 0.7
     }
   },
@@ -136,7 +320,7 @@
       "visibility": "visible"
     },
     "paint": {
-      "fill-color": "hsl(0, 0%, 98%)",
+      "fill-color": "rgba(255, 255, 255, 1)",
       "fill-opacity": {
         "base": 1,
         "stops": [
@@ -149,100 +333,6 @@
             0.5
           ]
         ]
-      }
-    }
-  },
-  {
-    "id": "landuse_residential",
-    "type": "fill",
-    "source": "openmaptiles",
-    "source-layer": "landuse",
-    "minzoom": 0,
-    "maxzoom": 10,
-    "filter": [
-      "all",
-      [
-        "==",
-        "$type",
-        "Polygon"
-      ],
-      [
-        "==",
-        "class",
-        "residential"
-      ]
-    ],
-    "layout": {
-      "visibility": "visible"
-    },
-    "paint": {
-      "fill-color": {
-        "stops": [
-          [
-            6,
-            "rgba(242, 242, 242, 1)"
-          ],
-          [
-            10,
-            "rgba(236, 236, 236, 1)"
-          ]
-        ],
-        "type": "exponential",
-        "base": 1
-      },
-      "fill-opacity": {
-        "base": 0.6,
-        "stops": [
-          [
-            8,
-            0.8
-          ],
-          [
-            9,
-            0.6
-          ]
-        ]
-      }
-    }
-  },
-  {
-    "id": "landcover_wood",
-    "type": "fill",
-    "source": "openmaptiles",
-    "source-layer": "landcover",
-    "minzoom": 0,
-    "maxzoom": 10,
-    "filter": [
-      "all",
-      [
-        "==",
-        "$type",
-        "Polygon"
-      ],
-      [
-        "==",
-        "class",
-        "wood"
-      ]
-    ],
-    "layout": {
-      "visibility": "visible"
-    },
-    "paint": {
-      "fill-color": "rgba(222, 222, 222, 1)",
-      "fill-opacity": {
-        "base": 1,
-        "stops": [
-          [
-            2,
-            0
-          ],
-          [
-            18,
-            1
-          ]
-        ],
-        "type": "exponential"
       }
     }
   },
@@ -289,9 +379,9 @@
       "visibility": "visible"
     },
     "paint": {
-      "text-color": "rgb(157,169,177)",
+      "text-color": "rgb(150, 150, 150)",
       "text-halo-blur": 1,
-      "text-halo-color": "rgb(242,243,240)",
+      "text-halo-color": "rgba(232, 241, 248, 1)",
       "text-halo-width": 1
     }
   },
@@ -300,14 +390,14 @@
     "type": "fill",
     "source": "openmaptiles",
     "source-layer": "building",
-    "minzoom": 13,
+    "minzoom": 14.5,
     "paint": {
       "fill-antialias": true,
-      "fill-color": "rgba(255, 255, 255, 0)",
-      "fill-outline-color": "rgba(208, 208, 208, 0)"
+      "fill-color": "rgba(240, 240, 240, 1)",
+      "fill-outline-color": "rgba(240, 240, 240, 1)"
     },
     "layout": {
-      "visibility": "none"
+      "visibility": "visible"
     }
   },
   {
@@ -403,7 +493,7 @@
       "visibility": "none"
     },
     "paint": {
-      "line-color": "rgb(234,234,234)",
+      "line-color": "rgba(255, 255, 255, 1)",
       "line-width": {
         "base": 1.4,
         "stops": [
@@ -659,7 +749,7 @@
       "visibility": "none"
     },
     "paint": {
-      "line-color": "rgb(234, 234, 234)",
+      "line-color": "rgba(210, 210, 210, 1)",
       "line-opacity": 0.9,
       "line-width": {
         "base": 1.2,
@@ -674,6 +764,51 @@
           ]
         ]
       }
+    },
+    "minzoom": 15
+  },
+  {
+    "id": "highway_minor_casing",
+    "type": "line",
+    "metadata": {
+      "mapbox:group": "b6371a3f2f5a9932464fa3867530a2e5"
+    },
+    "source": "openmaptiles",
+    "source-layer": "transportation",
+    "minzoom": 13,
+    "filter": [
+      "all",
+      [
+        "==",
+        "$type",
+        "LineString"
+      ],
+      [
+        "==",
+        "class",
+        "minor"
+      ]
+    ],
+    "layout": {
+      "line-cap": "butt",
+      "line-join": "round",
+      "visibility": "visible"
+    },
+    "paint": {
+      "line-color": "rgba(222, 222, 222, 1)",
+      "line-width": {
+        "base": 1.55,
+        "stops": [
+          [
+            13,
+            3.3
+          ],
+          [
+            20,
+            21.5
+          ]
+        ]
+      }
     }
   },
   {
@@ -684,7 +819,7 @@
     },
     "source": "openmaptiles",
     "source-layer": "transportation",
-    "minzoom": 10,
+    "minzoom": 13,
     "filter": [
       "all",
       [
@@ -693,11 +828,9 @@
         "LineString"
       ],
       [
-        "in",
+        "==",
         "class",
-        "minor",
-        "service",
-        "track"
+        "minor"
       ]
     ],
     "layout": {
@@ -706,7 +839,7 @@
       "visibility": "visible"
     },
     "paint": {
-      "line-color": "rgba(236, 236, 236, 1)",
+      "line-color": "rgba(255, 255, 255, 1)",
       "line-opacity": 1,
       "line-width": {
         "base": 1.55,
@@ -731,7 +864,7 @@
     },
     "source": "openmaptiles",
     "source-layer": "transportation",
-    "minzoom": 11,
+    "minzoom": 10,
     "filter": [
       "all",
       [
@@ -751,24 +884,20 @@
     "layout": {
       "line-cap": "butt",
       "line-join": "miter",
-      "visibility": "none"
+      "visibility": "visible"
     },
     "paint": {
-      "line-color": "rgb(213, 213, 213)",
-      "line-dasharray": [
-        12,
-        0
-      ],
+      "line-color": "rgba(222, 222, 222, 1)",
       "line-width": {
-        "base": 1.3,
+        "base": 1.5,
         "stops": [
           [
             10,
-            3
+            3.5
           ],
           [
             20,
-            23
+            13.5
           ]
         ]
       }
@@ -806,8 +935,9 @@
       "visibility": "visible"
     },
     "paint": {
-      "line-color": "rgba(236, 236, 236, 1)",
+      "line-color": "rgba(255, 255, 255, 1)",
       "line-width": {
+        "base": 1.5,
         "stops": [
           [
             10,
@@ -817,8 +947,7 @@
             20,
             12
           ]
-        ],
-        "base": 1.5
+        ]
       }
     }
   },
@@ -854,7 +983,7 @@
       "visibility": "visible"
     },
     "paint": {
-      "line-color": "rgba(236, 236, 236, 1)",
+      "line-color": "rgba(255, 255, 255, 1)",
       "line-width": 2
     }
   },
@@ -895,28 +1024,24 @@
       "visibility": "visible"
     },
     "paint": {
-      "line-color": "rgba(236, 236, 236, 1)",
-      "line-dasharray": [
-        2,
-        0
-      ],
+      "line-color": "rgba(222, 222, 222, 1)",
       "line-opacity": 1,
       "line-width": {
+        "base": 1.5,
         "stops": [
           [
-            5.8,
-            0
+            6,
+            2.8
           ],
           [
-            6,
-            3
+            10,
+            4.5
           ],
           [
             20,
-            40
+            17.5
           ]
-        ],
-        "base": 5
+        ]
       }
     }
   },
@@ -929,7 +1054,6 @@
     "source": "openmaptiles",
     "source-layer": "transportation",
     "minzoom": 4,
-    "maxzoom": 8,
     "filter": [
       "all",
       [
@@ -958,21 +1082,21 @@
       "visibility": "visible"
     },
     "paint": {
-      "line-color": "rgba(236, 236, 236, 1)",
+      "line-color": "rgba(255, 255, 255, 1)",
       "line-width": {
-        "base": 1.4,
+        "base": 1.5,
         "stops": [
-          [
-            4,
-            2
-          ],
           [
             6,
             1.3
           ],
           [
+            10,
+            3
+          ],
+          [
             20,
-            30
+            16
           ]
         ]
       }
@@ -1006,7 +1130,7 @@
       "visibility": "visible"
     },
     "paint": {
-      "line-color": "rgba(236, 236, 236, 1)",
+      "line-color": "rgba(255, 255, 255, 1)",
       "line-width": {
         "base": 1.4,
         "stops": [
@@ -1293,7 +1417,7 @@
     },
     "source": "openmaptiles",
     "source-layer": "transportation",
-    "minzoom": 6,
+    "minzoom": 10,
     "filter": [
       "all",
       [
@@ -1318,29 +1442,25 @@
     "layout": {
       "line-cap": "butt",
       "line-join": "miter",
-      "visibility": "none"
+      "visibility": "visible"
     },
     "paint": {
-      "line-color": "rgb(213, 213, 213)",
-      "line-dasharray": [
-        2,
-        0
-      ],
+      "line-color": "rgba(222, 222, 222, 1)",
       "line-opacity": 1,
       "line-width": {
-        "base": 1.4,
+        "base": 1.5,
         "stops": [
           [
-            5.8,
-            0
+            6,
+            2.8
           ],
           [
-            6,
-            5
+            10,
+            4.5
           ],
           [
             20,
-            45
+            17.5
           ]
         ]
       }
@@ -1382,19 +1502,23 @@
       "visibility": "visible"
     },
     "paint": {
-      "line-color": "rgba(236, 236, 236, 1)",
+      "line-color": "rgba(255, 255, 255, 1)",
       "line-width": {
+        "base": 1.5,
         "stops": [
           [
+            6,
+            1.3
+          ],
+          [
             10,
-            2
+            3
           ],
           [
             20,
-            12
+            16
           ]
-        ],
-        "base": 1.5
+        ]
       }
     }
   },
@@ -1417,6 +1541,13 @@
         "==",
         "$type",
         "LineString"
+      ],
+      [
+        "!in",
+        "class",
+        "minor",
+        "service",
+        "track"
       ]
     ],
     "layout": {
