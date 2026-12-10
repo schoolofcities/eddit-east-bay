@@ -3,7 +3,6 @@
 	import {
 		LAYER_GROUPS,
 		CORRIDORS,
-		CATCHMENT_STYLE,
 		getCatchmentFeature,
 		getCorridorFid,
 	} from "./LayerConfig.js";
@@ -14,6 +13,7 @@
 	import ActivityProfile from "$lib/activity/ActivityProfile.svelte";
 	import { WINDOWS, loadMeta, loadCorridorMetrics, getActivityEntry, fmtInt } from "$lib/activity/activityData.js";
 	import headerLogo from "../../assets/sofc-uoft-logo-blue-colour.svg";
+	import oaklandCensus from "../../data/census/OAK_BG.geo.json";
 
 	// Per-dataset threshold (%) below which categories are grouped into
 	// "Other" in the stacked bar. Keys are dataset ids from BusinessData.js.
@@ -191,8 +191,9 @@
 	});
 
 	// Quintile cut points (20th, 40th, 60th, 80th percentile) of each
-	// demography field across every corridor's catchment area, so each value
-	// in the catchment profile can show which quintile it falls in.
+	// demography field across every census block group in Oakland
+	// (OAK_BG.geo.json), so each value in the catchment profile shows which
+	// fifth of the city's block groups it falls in. Worked out once.
 	function quantile(sorted, p) {
 		const pos = (sorted.length - 1) * p;
 		const lo = Math.floor(pos);
@@ -200,10 +201,8 @@
 		return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 	}
 
-	const catchmentQuintiles = $derived.by(() => {
-		const features = corridors
-			.map((c) => getCatchmentFeature(c.id))
-			.filter(Boolean);
+	const catchmentQuintiles = (() => {
+		const features = oaklandCensus.features;
 
 		return Object.fromEntries(
 			DEMOGRAPHY_ITEMS.map((item) => {
@@ -221,7 +220,7 @@
 				];
 			}),
 		);
-	});
+	})();
 
 	// Business-composition distributions (sector, employee range, sales
 	// range, own/lease) — loaded from static CSVs and joined by FID, same
@@ -468,7 +467,7 @@
 											</svg>
 										</button>
 										<span id="visitors-tip" class="info-tip" role="tooltip">
-											Share of the corridor's estimated visitors from each census block group.
+											Share of the corridor's estimated visitors from each census block group. Choose from different time frames and periods to see how the corridor's visitors change over time.
 										</span>
 									</span>
 								</div>
@@ -606,21 +605,16 @@
 						</div>
 
 						<div class="catchment-legend catchment-notes">
-							<span
-								class="catchment-swatch"
-								style={`border-color: ${CATCHMENT_STYLE.outlineColor};`}
-							>
-								<span
-									class="catchment-swatch-fill"
-									style={`background: ${CATCHMENT_STYLE.fillColor}; opacity: ${CATCHMENT_STYLE.fillOpacity};`}
-								></span>
+							<span class="catchment-swatch">
+								<span class="catchment-swatch-fill"></span>
 							</span>
-							<span class="catchment-legend-label">Catchment area boundary</span>
+							<span class="catchment-legend-label">Catchment area</span>
 						</div>
 
 						<p class="section-desc quintile-caption">
-							The five dots after each value show which fifth of all
-							catchment areas it falls in, from lowest to highest.
+							The five dots after each value show which fifth of
+							Oakland's census block groups it falls in, from lowest
+							to highest.
 						</p>
 					{/if}
 				</section>
@@ -1638,15 +1632,18 @@
 		flex-shrink: 0;
 		width: 20px;
 		height: 14px;
-		border: 2px dotted; /* color set inline via CATCHMENT_STYLE */
 		border-radius: 2px;
 		overflow: hidden;
 		background: #fff;
 	}
 
+	/* Same light green and opacity as the map's catchment-fill layer
+	   (EastBayMap.svelte); no outline, matching the map. */
 	.catchment-swatch-fill {
 		position: absolute;
 		inset: 0;
+		background: #7fbf8e;
+		opacity: 0.25;
 	}
 
 	.catchment-legend-label {

@@ -1,5 +1,5 @@
-import corridorBoundaries from "../../data/OAK_CORRIDORS.geo.json";
-import catchmentBoundaries from "../../data/OAK_catchment_area.geo.json";
+import corridorBoundaries from "../../data/corridors/OAK_CORRIDORS.geo.json";
+import catchmentBoundaries from "../../data/corridors/OAK_catchment_area_final.geo.json";
 import legendBreaks from "../../data/activity/legend_breaks.json";
 
 

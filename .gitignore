@@ -40,6 +40,7 @@ npm-debug.log*
 # File types
 *.gpkg-*
 *.qmd
+*.pbf
 
 # TIGER2019 block-group shapefile (downloaded by analysis/activity/02_bg_crosswalk_and_districts.ipynb)
 data/geo/tiger2019_bg

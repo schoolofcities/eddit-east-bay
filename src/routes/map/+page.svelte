@@ -8,7 +8,6 @@
     import ActivityProfile from "$lib/activity/ActivityProfile.svelte";
 
     import { makeInitialLayerState, LAYER_GROUPS } from "../../lib/maps/LayerConfig.js";
-    import corridorPolygons from '../../data/OAK_BIDs.geo.json';
 
     let map = $state(null);
     // No corridor selected when the page first loads.
@@ -20,13 +19,6 @@
     // on Activity, the catchment area on the other tabs) and draws the
     // catchment area only on Neighbourhood Profile.
     let activeTab = $state("activity");
-
-    const corridors = corridorPolygons.features
-        .map((f) => ({
-            id: String(f.properties.FID),
-            name: f.properties.BID,
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name));
 
     // ── Activity details panel (right of the map) ─────────────────────────
     // On wide screens (over 1200px), the Activity tab's charts (Monthly

@@ -16,35 +16,117 @@
 		CATCHMENT_STYLE,
 		getCatchmentFeature,
 	} from "./LayerConfig.js";
-	import bartLines from "../../data/BART-lines.geo.json";
-	import bartStops from "../../data/BART-stops.geo.json";
-	import bartStopsBuffer from "../../data/BART-stops-buffer.geo.json";
-	import boundaryMask from "../../data/OAK_boundary_mask.geo.json";
-	import neighbourhoodLabels from "../../data/OAK_neighborhood_labels.geo.json";
-	import councilDistricts from "../../data/OAK_council_districts.geo.json";
-	import districtMask from "../../data/OAK_district_mask.geo.json";
-
-	import districtLabels from "../../data/OAK_district_labels.geo.json";
-	import oaklandCensus from "../../data/OAK_BG.geo.json";
+	import bartLines from "../../data/transit/BART-lines.geo.json";
+	import bartStops from "../../data/transit/BART-stops.geo.json";
+	import bartStopsBuffer from "../../data/transit/BART-stops-buffer.geo.json";
+	import boundaryMask from "../../data/reference/OAK_boundary_mask.geo.json";
+	import neighbourhoodLabels from "../../data/reference/OAK_neighborhood_labels.geo.json";
+	import councilDistricts from "../../data/reference/OAK_council_districts.geo.json";
+	import districtMask from "../../data/reference/OAK_district_mask.geo.json";
+	import districtLabels from "../../data/reference/OAK_district_labels.geo.json";
+	
+	import corridorsGeo from "../../data/corridors/OAK_CORRIDORS.geo.json";
+	import oaklandCensus from "../../data/census/OAK_BG.geo.json";
 
 	import basemapLayers from "$lib/maps/neutral-grey.json";
 	import { loadOrigin, originVariant } from "$lib/activity/activityData.js";
 
 	const OAK_GREEN = "#2C683D";
 
-	// Unselected corridors: dark grey outline, grey fill.
-	const CORRIDOR_OUTLINE = "#444444";
-	const CORRIDOR_FILL = "#808080";
+	// Unselected corridors: thin grey outline, no fill.
+	const CORRIDOR_OUTLINE = "#8a8a8a";
+	// Opacity of the grey outline on corridors that aren't selected or hovered.
+	const UNSELECTED_OUTLINE_OPACITY = 0.8;
+	const CORRIDOR_FILL = OAK_GREEN;
+	// Unselected corridors are drawn with no fill. The fill layer stays (at
+	// zero opacity) so clicks and hover still register inside the polygon.
+	const UNSELECTED_FILL_OPACITY = 0;
 
 	// Corridor outline widths: normal, and while the pointer is over it.
 	const CORRIDOR_LINE_WIDTH = 1;
-	const CORRIDOR_LINE_WIDTH_HOVER = 2;
-	const SELECTED_LINE_WIDTH = 2;
-	const SELECTED_LINE_WIDTH_HOVER = 2.5;
+	const CORRIDOR_LINE_WIDTH_HOVER =2;
+	const SELECTED_LINE_WIDTH = 2.5;
+	const SELECTED_LINE_WIDTH_HOVER = 3;
 
 	// True for the corridor the pointer is over (set via feature-state).
 	const IS_HOVERED = ["boolean", ["feature-state", "hover"], false];
 	const OAK_ACCENT = "#EAC555";
+
+	// Below this zoom, corridors are drawn as centroid dots; at or above it,
+	// as their full boundary polygons. The two never show at the same time.
+	const CORRIDOR_POINT_ZOOM = 13;
+
+	// Centroid dot sizes: normal, hovered, and the selected corridor.
+	const CENTROID_RADIUS = 5;
+	const CENTROID_RADIUS_HOVER = 7;
+	const CENTROID_RADIUS_SELECTED = 7.5;
+
+	// One point per corridor from OAK_CORRIDORS.geo.json. Point features are
+	// used as they are; any polygon features are reduced to the area-weighted
+	// centroid of their largest ring, so the file works either way.
+	function ringArea(ring) {
+		let a = 0;
+		for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+			a += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+		}
+		return a / 2;
+	}
+
+	function ringCentroid(ring) {
+		let x = 0;
+		let y = 0;
+		let a = 0;
+		for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+			const f = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+			x += (ring[j][0] + ring[i][0]) * f;
+			y += (ring[j][1] + ring[i][1]) * f;
+			a += f;
+		}
+		if (a === 0) return ring[0];
+		return [x / (3 * a), y / (3 * a)];
+	}
+
+	function featureCentroid(geometry) {
+		if (!geometry) return null;
+		switch (geometry.type) {
+			case "Point":
+				return geometry.coordinates;
+			case "MultiPoint":
+				return geometry.coordinates[0];
+			case "Polygon":
+				return ringCentroid(geometry.coordinates[0]);
+			case "MultiPolygon": {
+				let best = null;
+				let bestArea = -Infinity;
+				for (const poly of geometry.coordinates) {
+					const area = Math.abs(ringArea(poly[0]));
+					if (area > bestArea) {
+						bestArea = area;
+						best = poly[0];
+					}
+				}
+				return best ? ringCentroid(best) : null;
+			}
+			default:
+				return null;
+		}
+	}
+
+	const CORRIDOR_POINTS = {
+		type: "FeatureCollection",
+		features: corridorsGeo.features
+			.map((f) => {
+				const coordinates = featureCentroid(f.geometry);
+				return coordinates
+					? {
+							type: "Feature",
+							properties: f.properties,
+							geometry: { type: "Point", coordinates },
+						}
+					: null;
+			})
+			.filter(Boolean),
+	};
 
 	let {
 		map = $bindable(null),
@@ -98,9 +180,11 @@
 	const MAP_ZOOM = 11;
 	const MAP_MIN_ZOOM = 10;
 	const MAP_MAX_ZOOM = 16;
+	// Panning limit: Oakland plus a margin on every side (about 9 km east–west
+	// and 8 km north–south beyond the earlier, tighter bounds).
 	const MAP_MAX_BOUNDS = [
-		[-122.42344545726321, 37.68937245249528],
-		[-122.01839762270654, 37.95815075668805],
+		[-122.52, 37.62],
+		[-121.92, 38.03],
 	];
 
 	let mapContainer;
@@ -142,20 +226,81 @@
 			addBartLayers();
 			addCorridorBoundaries();
 			addCatchmentAreas();
+			// Neighbourhood names draw above everything else, corridors included.
+			map.moveLayer("ref-neighbourhoods-label");
+			styleMajorStreetNames();
 			// map.getStyle()
 			// 	.layers.filter((layer) => layer.id.includes("name"))
 			// 	.forEach((layer) => map.moveLayer(layer.id));
 			syncLayers();
 		});
 
-		const resizeObserver = new ResizeObserver(() => map?.resize());
+		// Panning or zooming by hand ends the current fit, so a later resize
+		// doesn't pull the map back. (Events from easeTo itself have no
+		// originalEvent and are ignored.)
+		for (const evt of ["dragstart", "zoomstart", "rotatestart"]) {
+			map.on(evt, (e) => {
+				if (e.originalEvent) cancelFit();
+			});
+		}
+
+		const resizeObserver = new ResizeObserver(() => {
+			map?.resize();
+			scheduleRefit();
+		});
 		resizeObserver.observe(mapContainer);
 
 		return () => {
 			resizeObserver.disconnect();
+			clearTimeout(refitTimer);
 			map?.remove();
 		};
 	});
+
+	// Basemap street-name layers (OpenMapTiles "transportation_name") for major
+	// roads, restyled to match the neighbourhood labels. They stay at their
+	// place in the basemap's layer order. Minor street, path and service-road
+	// names are left as they were.
+	const MINOR_STREET_NAME = /minor|path|service|track|ferry|rail/i;
+
+	function styleMajorStreetNames() {
+		for (const layer of map.getStyle().layers) {
+			if (
+				layer.type === "symbol" &&
+				layer["source-layer"] === "transportation_name" &&
+				!MINOR_STREET_NAME.test(layer.id)
+			) {
+				styleLikeNeighbourhoodLabels(layer.id);
+			}
+		}
+	}
+
+	// Gives a basemap label layer the same text treatment as the neighbourhood
+	// names (font, size, uppercase, grey with a white halo). Placement is left
+	// alone, so street names still follow their roads.
+	const LABEL_LAYOUT = {
+		"text-font": ["Open Sans Regular", "Arial Unicode MS Regular"],
+		"text-size": 9.5,
+		"text-transform": "uppercase",
+	};
+	const LABEL_PAINT = {
+		"text-color": "grey",
+		"text-halo-color": "#ffffff",
+		"text-halo-width": 1,
+		"text-halo-blur": 0,
+		"text-opacity": 1,
+	};
+
+	function styleLikeNeighbourhoodLabels(layerId) {
+		// Skip icon-only layers such as highway shields.
+		if (!map.getLayoutProperty(layerId, "text-field")) return;
+		for (const [prop, value] of Object.entries(LABEL_LAYOUT)) {
+			map.setLayoutProperty(layerId, prop, value);
+		}
+		for (const [prop, value] of Object.entries(LABEL_PAINT)) {
+			map.setPaintProperty(layerId, prop, value);
+		}
+	}
 
 	function addBoundaryMask() {
 		if (!map) return;
@@ -202,9 +347,10 @@
 			id: "corridor-fill",
 			type: "fill",
 			source: "corridors",
+			minzoom: CORRIDOR_POINT_ZOOM,
 			paint: {
 				"fill-color": CORRIDOR_FILL,
-				"fill-opacity": 0.15,
+				"fill-opacity": UNSELECTED_FILL_OPACITY,
 			},
 		});
 
@@ -212,6 +358,7 @@
 			id: "corridor-outline",
 			type: "line",
 			source: "corridors",
+			minzoom: CORRIDOR_POINT_ZOOM,
 			paint: {
 				"line-color": CORRIDOR_OUTLINE,
 				"line-width": [
@@ -220,70 +367,107 @@
 					CORRIDOR_LINE_WIDTH_HOVER,
 					CORRIDOR_LINE_WIDTH,
 				],
-				"line-opacity": 1,
+				// Thin grey outline; a hovered corridor's is drawn at full strength.
+				"line-opacity": ["case", IS_HOVERED, 1, UNSELECTED_OUTLINE_OPACITY],
 			},
 		});
 
-		// ── Click to select ───────────────────────────────────────────────
-		map.on("click", "corridor-fill", (e) => {
+		// ── Centroids (zoomed-out view) ───────────────────────────────────
+		// One dot per corridor from OAK_CORRIDORS.geo.json, drawn only below
+		// CORRIDOR_POINT_ZOOM; the polygons above take over from there.
+		map.addSource("corridor-centroids", {
+			type: "geojson",
+			data: CORRIDOR_POINTS,
+			promoteId: "corridor_name",
+		});
+
+		map.addLayer({
+			id: "corridor-centroids",
+			type: "circle",
+			source: "corridor-centroids",
+			maxzoom: CORRIDOR_POINT_ZOOM,
+			paint: {
+				"circle-color": OAK_GREEN,
+				"circle-opacity": 1,
+				"circle-radius": [
+					"case",
+					IS_HOVERED,
+					CENTROID_RADIUS_HOVER,
+					CENTROID_RADIUS,
+				],
+				"circle-stroke-color": "#ffffff",
+				"circle-stroke-width": 1.5,
+			},
+		});
+
+		const hoverPopup = new maplibregl.Popup({
+			closeButton: false,
+			closeOnClick: false,
+			offset: 12,
+			className: "corridor-hover-popup",
+		});
+
+		for (const [layerId, sourceId] of [
+			["corridor-fill", "corridors"],
+			["corridor-centroids", "corridor-centroids"],
+		]) {
+			bindCorridorInteractions(layerId, sourceId, hoverPopup);
+		}
+	}
+
+	// Click-to-select, pointer cursor and (on desktop) the hover name popup
+	// for one corridor layer. Used for both the polygons and the centroids,
+	// which share a single popup since only one is on screen at a time.
+	function bindCorridorInteractions(layerId, sourceId, hoverPopup) {
+		map.on("click", layerId, (e) => {
 			const feature = e.features?.[0];
 			if (feature) selectedCorridorId = feature.properties.corridor_name;
 		});
 
-		// ── Hover popup (desktop / fine-pointer only) ─────────────────────
 		const supportsHover = window.matchMedia(
 			"(hover: hover) and (pointer: fine)",
 		).matches;
 
-		if (supportsHover) {
-			const hoverPopup = new maplibregl.Popup({
-				closeButton: false,
-				closeOnClick: false,
-				offset: 12,
-				className: "corridor-hover-popup",
-			});
-
-			// Corridor currently marked hovered, so it can be cleared later.
-			let hoveredCorridorId = null;
-			const setHovered = (id) => {
-				if (id === hoveredCorridorId) return;
-				if (hoveredCorridorId !== null) {
-					map.setFeatureState(
-						{ source: "corridors", id: hoveredCorridorId },
-						{ hover: false },
-					);
-				}
-				hoveredCorridorId = id;
-				if (id !== null) {
-					map.setFeatureState(
-						{ source: "corridors", id },
-						{ hover: true },
-					);
-				}
-			};
-
-			map.on("mousemove", "corridor-fill", (e) => {
-				map.getCanvas().style.cursor = "pointer";
-				const f = e.features[0];
-				setHovered(f.id ?? null);
-				hoverPopup
-					.setLngLat(e.lngLat)
-					.setHTML(`<span>${f.properties.corridor_name}</span>`)
-					.addTo(map);
-			});
-			map.on("mouseleave", "corridor-fill", () => {
-				map.getCanvas().style.cursor = "";
-				hoverPopup.remove();
-				setHovered(null);
-			});
-		} else {
-			map.on("mouseenter", "corridor-fill", () => {
+		if (!supportsHover) {
+			map.on("mouseenter", layerId, () => {
 				map.getCanvas().style.cursor = "pointer";
 			});
-			map.on("mouseleave", "corridor-fill", () => {
+			map.on("mouseleave", layerId, () => {
 				map.getCanvas().style.cursor = "";
 			});
+			return;
 		}
+
+		// Corridor currently marked hovered in this source, so it can be cleared later.
+		let hoveredId = null;
+		const setHovered = (id) => {
+			if (id === hoveredId) return;
+			if (hoveredId !== null) {
+				map.setFeatureState(
+					{ source: sourceId, id: hoveredId },
+					{ hover: false },
+				);
+			}
+			hoveredId = id;
+			if (id !== null) {
+				map.setFeatureState({ source: sourceId, id }, { hover: true });
+			}
+		};
+
+		map.on("mousemove", layerId, (e) => {
+			map.getCanvas().style.cursor = "pointer";
+			const f = e.features[0];
+			setHovered(f.id ?? null);
+			hoverPopup
+				.setLngLat(e.lngLat)
+				.setHTML(`<span>${f.properties.corridor_name}</span>`)
+				.addTo(map);
+		});
+		map.on("mouseleave", layerId, () => {
+			map.getCanvas().style.cursor = "";
+			hoverPopup.remove();
+			setHovered(null);
+		});
 	}
 
 	// Catchment-area polygons (../../data/OAK_catchment_area.geo.json), one per
@@ -305,30 +489,11 @@
 				type: "fill",
 				source: "oak-catchment",
 				paint: {
-					"fill-color": CATCHMENT_STYLE.fillColor,
-					"fill-opacity": CATCHMENT_STYLE.fillOpacity,
+					// Light, semi-transparent green fill; no outline.
+					"fill-color": "#7FBF8E",
+					"fill-opacity": 0.25,
 				},
 				layout: { visibility: "none" },
-			},
-			"corridor-fill",
-		);
-
-		map.addLayer(
-			{
-				id: "catchment-outline",
-				type: "line",
-				source: "oak-catchment",
-				paint: {
-					"line-color": CATCHMENT_STYLE.outlineColor,
-					"line-width": CATCHMENT_STYLE.outlineWidth,
-					"line-dasharray": CATCHMENT_STYLE.outlineDasharray,
-					"line-opacity": 0.85,
-				},
-				layout: {
-					visibility: "none",
-					"line-cap": "round",
-					"line-join": "round",
-				},
 			},
 			"corridor-fill",
 		);
@@ -359,6 +524,27 @@
 			[maxX, maxY],
 		];
 	}
+
+	// Extent of the census block groups (OAK_BG.geo.json) — the polygons the
+	// Activity layers are drawn on. Worked out once.
+	const CENSUS_BOUNDS = (() => {
+		let minX = Infinity;
+		let minY = Infinity;
+		let maxX = -Infinity;
+		let maxY = -Infinity;
+		for (const f of oaklandCensus.features) {
+			if (!f.geometry) continue;
+			const [[w, s], [e, n]] = getFeatureBounds(f);
+			if (w < minX) minX = w;
+			if (s < minY) minY = s;
+			if (e > maxX) maxX = e;
+			if (n > maxY) maxY = n;
+		}
+		return [
+			[minX, minY],
+			[maxX, maxY],
+		];
+	})();
 
 	function addBartLayers() {
 		if (!map) return;
@@ -598,21 +784,14 @@
 			source: "neighbourhoods-labels",
 			minzoom: 13.5,
 			layout: {
+				...LABEL_LAYOUT,
 				"text-field": ["get", "name"],
-				"text-font": ["Open Sans Regular", "Arial Unicode MS Regular"],
-				"text-size": 9.5,
 				"text-anchor": "center",
-				"text-transform": "uppercase",
 				"symbol-placement": "point",
-				visibility: "visible",
+				// Hidden for now; set to "visible" to bring the names back.
+				visibility: "none",
 			},
-			paint: {
-				"text-color": "grey",
-				"text-halo-color": "#ffffff",
-				"text-halo-width": 1,
-				"text-halo-blur": 0,
-				"text-opacity": 1,
-			},
+			paint: { ...LABEL_PAINT },
 		});
 	}
 
@@ -803,11 +982,14 @@
 					case "activity-daytime":
 					case "activity-weekdays":
 					case "activity-weekends":
+						// Activity data is per corridor: with no corridor selected
+						// there is nothing to show, so draw nothing rather than
+						// every block group in the "no data" grey.
 						if (map.getLayer(item.id)) {
 							map.setLayoutProperty(
 								item.id,
 								"visibility",
-								visibility,
+								isVisible && selectedCorridorId ? "visible" : "none",
 							);
 						}
 						break;
@@ -909,35 +1091,84 @@
 	}
 
 	// Camera follows the open tab and the selected corridor:
-	// - Activity: back out to the default view of Oakland, so the visitor
-	//   origins across the city are in view.
-	// - Business Composition / Neighbourhood Profile: ease to fit the
-	//   selected corridor's catchment area (falling back to the corridor's
-	//   own boundary if it has no catchment polygon). With no corridor
-	//   selected, the map stays where it is.
+	// - Activity: with a corridor selected, ease to fit the census block
+	//   groups the activity data is drawn on, so every visitor origin is in
+	//   view. With none selected, back out to the default view of Oakland.
+	// - Business Composition: ease to fit the selected corridor's own
+	//   boundary.
+	// - Neighbourhood Profile: ease to fit the selected corridor's
+	//   catchment area (falling back to the corridor's own boundary if it
+	//   has no catchment polygon).
+	// With no corridor selected, the map stays where it is.
 	// cameraForBounds works out the center/zoom that fits the extent, and
 	// easeTo moves there directly (fitBounds would use a flyTo-style arc).
+	//
+	// The view being fitted is kept in fitCamera, so that if the map's size
+	// changes afterwards (e.g. the Activity tab's right-hand panel opening
+	// and narrowing the map), it is worked out again for the new size. This
+	// holds until the user pans or zooms the map themselves.
+	let fitCamera = null; // () => camera options, or null
+	let refitTimer = null;
+
+	function fitTo(computeCamera) {
+		fitCamera = computeCamera;
+		const camera = computeCamera();
+		if (camera) map.easeTo(camera);
+	}
+
+	function cancelFit() {
+		fitCamera = null;
+		clearTimeout(refitTimer);
+	}
+
+	// Resizes can come in bursts (a panel sliding open); wait for them to
+	// settle, then refit once.
+	function scheduleRefit() {
+		if (!fitCamera) return;
+		clearTimeout(refitTimer);
+		refitTimer = setTimeout(() => {
+			if (!fitCamera || !map) return;
+			const camera = fitCamera();
+			if (camera) map.easeTo(camera);
+		}, 1);
+	}
+
 	$effect(() => {
 		if (!mapLoaded || !map) return;
 
 		if (activeTab === "activity") {
-			map.easeTo({ center: MAP_CENTER, zoom: MAP_ZOOM, bearing: 0 });
+			const hasCorridor = Boolean(selectedCorridorId);
+			fitTo(() =>
+				(hasCorridor
+					? map.cameraForBounds(CENSUS_BOUNDS, { padding: 40 })
+					: null) ?? { center: MAP_CENTER, zoom: MAP_ZOOM, bearing: 0 },
+			);
 			return;
 		}
 
-		if (!selectedCorridorId) return;
+		if (!selectedCorridorId) {
+			cancelFit();
+			return;
+		}
+		const corridorFeature = CORRIDOR_BOUNDARIES.features.find(
+			(f) => f.properties.corridor_name === selectedCorridorId,
+		);
 		const feature =
-			getCatchmentFeature(selectedCorridorId) ??
-			CORRIDOR_BOUNDARIES.features.find(
-				(f) => f.properties.corridor_name === selectedCorridorId,
-			);
-		if (!feature) return;
+			activeTab === "neighbourhood"
+				? (getCatchmentFeature(selectedCorridorId) ?? corridorFeature)
+				: corridorFeature;
+		if (!feature) {
+			cancelFit();
+			return;
+		}
 
-		const camera = map.cameraForBounds(getFeatureBounds(feature), {
-			padding: 40,
-			maxZoom: 16,
-		});
-		if (camera) map.easeTo(camera);
+		const bounds = getFeatureBounds(feature);
+		fitTo(() =>
+			map.cameraForBounds(bounds, {
+				padding: 40,
+				maxZoom: 16,
+			}),
+		);
 	});
 
 	// Catchment-area underlay only ever shows the selected corridor's own
@@ -953,7 +1184,7 @@
 			? ["==", ["get", "FID"], feature.properties.FID]
 			: null;
 
-		for (const layerId of ["catchment-fill", "catchment-outline"]) {
+		for (const layerId of ["catchment-fill"]) {
 			if (map?.getLayer(layerId)) {
 				map.setLayoutProperty(layerId, "visibility", visibility);
 				map.setFilter(layerId, filter);
@@ -961,29 +1192,28 @@
 		}
 	});
 
-	// Outline/highlight the selected corridor's boundary. While a corridor is
-	// selected, the others fade back so the selection stands out; with
-	// nothing selected, every corridor uses the normal strength.
+	// Outline/highlight the selected corridor's boundary. Unselected corridors
+	// have no outline; while a corridor is selected, their fill fades back so
+	// the selection stands out.
 	$effect(() => {
 		if (!mapLoaded) return;
 		const selected = selectedCorridorId ?? "";
-		const hasSelection = Boolean(selectedCorridorId);
 		const isSelected = ["==", ["get", "corridor_name"], selected];
 
-		// Unselected corridor strength: faded while something is selected.
-		const otherFillOpacity = hasSelection ? 0.06 : 0.15;
-		const otherLineOpacity = hasSelection ? 0.4 : 1;
+		// Unselected corridors have no fill, whether or not one is selected.
+		const otherFillOpacity = UNSELECTED_FILL_OPACITY;
 
-		// Selected corridor stays red; the rest get the black/grey styling.
-		const fillColorExpr = ["case", isSelected, "#DC4633", CORRIDOR_FILL];
-		const lineColorExpr = ["case", isSelected, "#DC4633", CORRIDOR_OUTLINE];
+		// Selected corridor: same green fill as the rest, but more opaque, with a thicker outline.
+		const fillColorExpr = ["case", isSelected, OAK_GREEN, CORRIDOR_FILL];
+		// Selected corridor's outline uses the same yellow accent as its centroid ring.
+		const lineColorExpr = ["case", isSelected, OAK_ACCENT, CORRIDOR_OUTLINE];
 
 		if (map?.getLayer("corridor-fill")) {
 			map.setPaintProperty("corridor-fill", "fill-color", fillColorExpr);
 			map.setPaintProperty("corridor-fill", "fill-opacity", [
 				"case",
 				["==", ["get", "corridor_name"], selected],
-				0.2,
+				0.65,
 				otherFillOpacity,
 			]);
 		}
@@ -995,14 +1225,39 @@
 				["case", IS_HOVERED, SELECTED_LINE_WIDTH_HOVER, SELECTED_LINE_WIDTH],
 				["case", IS_HOVERED, CORRIDOR_LINE_WIDTH_HOVER, CORRIDOR_LINE_WIDTH],
 			]);
-			// A hovered corridor comes back to full strength so it's easy to spot.
+			// Every corridor has a thin grey outline; the selected and hovered
+			// ones are drawn at full strength.
 			map.setPaintProperty("corridor-outline", "line-opacity", [
 				"case",
 				isSelected,
-				0.9,
+				1,
 				IS_HOVERED,
 				1,
-				otherLineOpacity,
+				UNSELECTED_OUTLINE_OPACITY,
+			]);
+		}
+		// Centroids: the selected corridor's dot is larger with an accent ring;
+		// all dots stay solid green and fully opaque.
+		if (map?.getLayer("corridor-centroids")) {
+			map.setPaintProperty("corridor-centroids", "circle-radius", [
+				"case",
+				isSelected,
+				CENTROID_RADIUS_SELECTED,
+				IS_HOVERED,
+				CENTROID_RADIUS_HOVER,
+				CENTROID_RADIUS,
+			]);
+			map.setPaintProperty("corridor-centroids", "circle-stroke-color", [
+				"case",
+				isSelected,
+				OAK_ACCENT,
+				"#ffffff",
+			]);
+			map.setPaintProperty("corridor-centroids", "circle-stroke-width", [
+				"case",
+				isSelected,
+				2.5,
+				1.5,
 			]);
 		}
 	});
@@ -1029,6 +1284,8 @@
 				}
 			}
 		}
+		// Activity layers also depend on whether a corridor is selected.
+		void selectedCorridorId;
 		syncLayers();
 	});
 </script>
